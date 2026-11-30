@@ -1,0 +1,38 @@
+substitutions:
+  _REGION: us-central1
+  _REPOSITORY: mornlark
+  _SERVICE: nextjs-docker
+
+steps:
+  - name: gcr.io/cloud-builders/docker
+    env:
+      - DOCKER_BUILDKIT=1
+    args:
+      - build
+      - --tag
+      - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/nextjs-docker:${BUILD_ID}'
+      - .
+
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - push
+      - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/nextjs-docker:${BUILD_ID}'
+
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - '${_SERVICE}'
+      - --image
+      - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/nextjs-docker:${BUILD_ID}'
+      - '--project=${PROJECT_ID}'
+      - '--region=${_REGION}'
+      - --port=3000
+      - --quiet
+
+images:
+  - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/nextjs-docker:${BUILD_ID}'
+
+options:
+  logging: CLOUD_LOGGING_ONLY

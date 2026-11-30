@@ -22,6 +22,8 @@ Once the Dockerfile is on GitHub, open **Cloud Run → Connect repository** and 
 
 The container listens on Cloud Run's `PORT` (default `8080`). Open `/api/health` on the service URL to verify a revision. It serves the sample catalog by default. For the PostgreSQL catalog, set `DATABASE_URL` as a runtime secret after initializing the database as described below.
 
+The `mornlark-git` service connects to Cloud SQL over TLS using the instance's dedicated public CA in `config/mornlark-cloud-sql-ca.crt`. When rotating that CA, include both the current and upcoming CA certificates in this file and deploy the image before switching the database certificate. Explicit TLS settings in `DATABASE_URL` or `PGSSLMODE` take precedence.
+
 To use MCP and browser agent requests on the Cloud Run service URL, set the runtime environment variable `AGENT_PUBLIC_ORIGIN` to the service's HTTPS origin (for example, `https://your-service.run.app`). The canonical `https://mornlark.com` origin is supported by default. If you use a reverse proxy, preserve the public `Host` header when forwarding requests.
 
 ## Connect the product catalog to PostgreSQL

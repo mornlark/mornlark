@@ -1,7 +1,7 @@
 substitutions:
   _REGION: us-central1
   _REPOSITORY: mornlark
-  _SERVICE: nextjs-docker
+  _SERVICE: mornlark
 
 steps:
   - name: gcr.io/cloud-builders/docker

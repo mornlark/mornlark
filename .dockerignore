@@ -4,7 +4,6 @@ node_modules
 out
 build
 coverage
-.hallmark
 .agents
 .codex
 .aws

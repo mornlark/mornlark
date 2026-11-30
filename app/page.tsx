@@ -1,33 +1,56 @@
-import type { Metadata } from "next";
-import { io } from "next/cache";
-import { listProducts } from "@/lib/products";
-import { CatalogUnavailableError, type Product } from "./catalog";
-import Storefront from "./storefront";
+"use client";
 
-export const metadata: Metadata = {
-  alternates: { canonical: "https://mornlark.com/" },
+import { useState } from "react";
+
+type Check = {
+  status: "idle" | "checking" | "success" | "error";
+  message: string;
 };
 
-// Wait for current products so the catalog is visible before JavaScript runs.
-export const instant = false;
+export default function Home() {
+  const [check, setCheck] = useState<Check>({
+    status: "idle",
+    message: "Ready to test.",
+  });
 
-export default async function Home() {
-  await io();
-  let products: Product[];
-  try {
-    products = await listProducts();
-  } catch (error) {
-    if (!(error instanceof CatalogUnavailableError)) throw error;
-    return (
-      <main className="container catalog-status">
-        <h1>The robot collection is temporarily unavailable.</h1>
-        <form action="/" method="get">
-          <button className="button button-dark" type="submit">
-            Try again
-          </button>
-        </form>
-      </main>
-    );
+  async function testConnection() {
+    setCheck({ status: "checking", message: "Waiting for the database…" });
+    try {
+      const response = await fetch("/api/health", {
+        cache: "no-store",
+        signal: AbortSignal.timeout(20_000),
+      });
+      const result = await response.json();
+
+      if (response.ok && result.ok === true && typeof result.checkedAt === "string") {
+        setCheck({
+          status: "success",
+          message: `Connected. PostgreSQL returned ${result.checkedAt}.`,
+        });
+      } else {
+        setCheck({
+          status: "error",
+          message: typeof result.message === "string" ? result.message : "The connection test failed.",
+        });
+      }
+    } catch {
+      setCheck({
+        status: "error",
+        message: "The server did not return a test result. Try again.",
+      });
+    }
   }
-  return <Storefront products={products} />;
+
+  return (
+    <main>
+      <h1>Cloud SQL connection test</h1>
+      <p>Ask your PostgreSQL instance for the current time through the Next.js server.</p>
+      <button onClick={testConnection} disabled={check.status === "checking"}>
+        {check.status === "checking" ? "Testing…" : "Test connection"}
+      </button>
+      <p role="status" data-status={check.status}>
+        {check.message}
+      </p>
+    </main>
+  );
 }

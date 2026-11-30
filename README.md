@@ -22,6 +22,8 @@ A production-ready example demonstrating how to Dockerize Next.js applications u
 
 The `compose.yml` includes both Node.js and Bun configurations. Run one service at a time to avoid port conflicts.
 
+Both services connect to a local PostgreSQL container. On the first start, Docker initializes the `catalog` database with the four products in [db/products.sql](./db/products.sql). A named volume preserves catalog edits across restarts.
+
 **Node.js:**
 
 ```bash
@@ -44,6 +46,14 @@ docker compose down
 
 ### Using Docker Build
 
+For standalone containers or local development, set `DATABASE_URL` to a PostgreSQL connection URL reachable from the app. Initialize the catalog once with a database user that can create tables and insert rows. Re-running the seed preserves rows with existing product IDs.
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/products.sql
+```
+
+The running app needs read access to the `products` table. For Cloud Run, configure `DATABASE_URL` as a runtime secret.
+
 **Node.js:**
 
 ```bash
@@ -51,7 +61,7 @@ docker compose down
 docker build -t nextjs-standalone-image .
 
 # Run the container
-docker run -p 3000:3000 nextjs-standalone-image
+docker run -p 3000:3000 -e DATABASE_URL nextjs-standalone-image
 ```
 
 **Bun:**
@@ -61,7 +71,7 @@ docker run -p 3000:3000 nextjs-standalone-image
 docker build -f Dockerfile.bun -t nextjs-standalone-bun-image .
 
 # Run the container
-docker run -p 3000:3000 nextjs-standalone-bun-image
+docker run -p 3000:3000 -e DATABASE_URL nextjs-standalone-bun-image
 ```
 
 **Open your browser:** Navigate to [http://localhost:3000](http://localhost:3000)

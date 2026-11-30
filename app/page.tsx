@@ -1,17 +1,14 @@
-const products = [
-  { name: "Stoneware mug", category: "Kitchen", price: 18 },
-  { name: "Linen tea towel", category: "Kitchen", price: 12.5 },
-  { name: "Oak desk tray", category: "Office", price: 28 },
-  { name: "Grid notebook", category: "Stationery", price: 8 },
-  { name: "Canvas tote", category: "Accessories", price: 24 },
-];
+import { getProducts } from "./products";
+
+export const dynamic = "force-dynamic";
 
 const priceFormat = new Intl.NumberFormat("en-US", {
   style: "currency",
   currency: "USD",
 });
 
-export default function Home() {
+export default async function Home() {
+  const products = await getProducts();
   return (
     <main className="mx-auto max-w-3xl px-4 py-12 sm:px-8 sm:py-20">
       <h1 id="products-heading" className="mb-6 text-3xl font-semibold tracking-tight">
@@ -27,12 +24,32 @@ export default function Home() {
         </thead>
         <tbody>
           {products.map((product) => (
-            <tr key={product.name} className="border-b border-zinc-200 dark:border-zinc-800">
-              <th scope="row" className="px-3 py-4 font-medium">{product.name}</th>
+            <tr key={product.id} className="border-b border-zinc-200 dark:border-zinc-800">
+              <th scope="row" className="px-3 py-4 font-normal">
+                <details>
+                  <summary className="cursor-pointer font-medium">{product.name}</summary>
+                  <p className="mt-2">{product.description}</p>
+                  <ul className="mt-2 list-disc pl-5">
+                    {product.features.map((feature, index) => <li key={index}>{feature}</li>)}
+                  </ul>
+                </details>
+                <p className="mt-1 text-zinc-600 dark:text-zinc-400">{product.tagline}</p>
+              </th>
               <td className="px-3 py-4">{product.category}</td>
-              <td className="px-3 py-4 text-right tabular-nums">{priceFormat.format(product.price)}</td>
+              <td className="px-3 py-4 text-right tabular-nums">
+                {priceFormat.format(product.price_cents / 100)}
+                {product.original_price_cents !== null && (
+                  <del className="block text-zinc-600 dark:text-zinc-400">
+                    <span className="sr-only">Original price </span>
+                    {priceFormat.format(product.original_price_cents / 100)}
+                  </del>
+                )}
+              </td>
             </tr>
           ))}
+          {products.length === 0 && (
+            <tr><td colSpan={3} className="px-3 py-4">No products available.</td></tr>
+          )}
         </tbody>
       </table>
     </main>

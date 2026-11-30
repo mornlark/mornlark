@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { homepageMarkdown, prefersMarkdown } from "@/lib/agents/content";
+import { prefersMarkdown } from "@/lib/agents/content";
 import { CONTENT_SIGNAL, DISCOVERY_LINKS } from "@/lib/agents/site";
 
 export function proxy(request: NextRequest) {
@@ -12,17 +12,9 @@ export function proxy(request: NextRequest) {
     ["GET", "HEAD"].includes(request.method) &&
     prefersMarkdown(request.headers.get("accept"))
   ) {
-    return new NextResponse(
-      request.method === "HEAD" ? null : homepageMarkdown(),
-      {
-        headers: {
-          ...headers,
-          "Content-Type": "text/markdown; charset=utf-8",
-          "Content-Location": "/index.md",
-          "Cache-Control": "public, max-age=300",
-        },
-      },
-    );
+    return NextResponse.rewrite(new URL("/index.md", request.url), {
+      headers: { ...headers, "Content-Location": "/index.md" },
+    });
   }
   const response = NextResponse.next();
   // Next's page renderer replaces Vary. Keep HTML uncacheable so a shared

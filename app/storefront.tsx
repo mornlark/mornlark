@@ -1,12 +1,18 @@
 "use client";
 
 import Image from "next/image";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { registerStorefrontTools } from "@/lib/agents/webmcp";
 import {
   categories,
   money,
-  products,
   type Category,
   type Product,
 } from "./catalog";
@@ -146,18 +152,23 @@ function Logo() {
   );
 }
 
-function ProductArt({
-  product,
-  className = "",
-}: {
-  product: Product;
-  className?: string;
-}) {
+function ProductArt({ product }: { product: Product }) {
+  if (!product.art) {
+    return (
+      <div
+        role="img"
+        aria-label={`No image for ${product.name}`}
+        className="product-art art-placeholder"
+      >
+        <Icon name="spark" size={32} />
+      </div>
+    );
+  }
   return (
     <div
       role="img"
       aria-label={`${product.name} robot in soft white with graphite details`}
-      className={`product-art art-${product.art} ${className}`}
+      className={`product-art art-${product.art}`}
     />
   );
 }
@@ -213,6 +224,17 @@ function Modal({
 }
 
 type Cart = Record<string, number>;
+
+function quantityInCart(cart: Cart, id: string) {
+  return Object.hasOwn(cart, id) ? cart[id] : 0;
+}
+
+const matchIcons: Record<Product["category"], IconName> = {
+  "Home & living": "spark",
+  "Companions": "heart",
+  "Work & industry": "bag",
+};
+
 type Panel =
   | "cart"
   | "favorites"
@@ -224,24 +246,29 @@ type Panel =
   | "support"
   | null;
 
-export default function Storefront() {
+export default function Storefront({ products }: { products: Product[] }) {
   const [category, setCategory] = useState<Category>("All robots");
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [priceLimit, setPriceLimit] = useState(3000);
+  const [selectedLimit, setPriceLimit] = useState<number | null>(null);
   const [sort, setSort] = useState("featured");
   const [cart, setCart] = useState<Cart>({});
   const [favorites, setFavorites] = useState<string[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
-  const [selected, setSelected] = useState<Product | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [quantity, setQuantity] = useState(1);
   const [toast, setToast] = useState("");
   const [match, setMatch] = useState("");
   const [order, setOrder] = useState("");
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sliderMax = products.reduce((max, product) => Math.max(max, product.price), 0);
+  const priceLimit = Math.min(selectedLimit ?? sliderMax, sliderMax);
+  const selected = products.find((product) => product.id === selectedId);
+  const matchedProduct = products.find((product) => product.id === match);
+  const heroProduct = products.find((product) => product.art === "atlas");
 
   useEffect(() => {
     try {
@@ -283,7 +310,7 @@ export default function Storefront() {
     return () => {
       if (toastTimer.current) clearTimeout(toastTimer.current);
     };
-  }, []);
+  }, [products]);
 
   useEffect(() => {
     if (!loaded) return;
@@ -297,7 +324,7 @@ export default function Storefront() {
 
   const cartCount = Object.values(cart).reduce((sum, count) => sum + count, 0);
   const subtotal = products.reduce(
-    (sum, p) => sum + p.price * (cart[p.id] || 0),
+    (sum, p) => sum + p.price * quantityInCart(cart, p.id),
     0,
   );
   const visibleProducts = products
@@ -325,14 +352,14 @@ export default function Storefront() {
   function addToCart(product: Product, count = 1) {
     setCart((current) => ({
       ...current,
-      [product.id]: Math.min((current[product.id] || 0) + count, 99),
+      [product.id]: Math.min(quantityInCart(current, product.id) + count, 99),
     }));
     notify(`${product.name} added to your bag`);
   }
   function updateQuantity(id: string, delta: number) {
     setCart((current) => {
       const next = { ...current };
-      const count = (next[id] || 0) + delta;
+      const count = quantityInCart(current, id) + delta;
       if (count <= 0) delete next[id];
       else next[id] = Math.min(count, 99);
       return next;
@@ -345,18 +372,18 @@ export default function Storefront() {
   }
   const openProduct = useCallback((product: Product) => {
     setPanel(null);
-    setSelected(product);
+    setSelectedId(product.id);
     setQuantity(1);
   }, []);
   function openPanel(next: Panel) {
-    setSelected(null);
+    setSelectedId(null);
     setPanel(next);
   }
   const showCatalog = useCallback((reset = false) => {
     if (reset) {
       setCategory("All robots");
       setQuery("");
-      setPriceLimit(3000);
+      setPriceLimit(null);
     }
     setMenuOpen(false);
     document.getElementById("robots")?.scrollIntoView({ behavior: "smooth" });
@@ -367,7 +394,7 @@ export default function Storefront() {
       search: (filters) => {
         setQuery(filters.query ?? "");
         setCategory(filters.category ?? "All robots");
-        setPriceLimit(Math.min(filters.maxPrice ?? 3000, 3000));
+        setPriceLimit(filters.maxPrice ?? null);
         setSort(filters.sort ?? "featured");
         setSearchOpen(Boolean(filters.query));
         showCatalog();
@@ -376,14 +403,26 @@ export default function Storefront() {
         const product = products.find((product) => product.id === id);
         if (product) openProduct(product);
       },
-    }),
-    [openProduct, showCatalog],
+    }, products),
+    [openProduct, products, showCatalog],
   );
   function resetFilters() {
     setCategory("All robots");
     setQuery("");
-    setPriceLimit(3000);
+    setPriceLimit(null);
     setSort("featured");
+  }
+  function stepPriceLimit(event: KeyboardEvent<HTMLInputElement>) {
+    const lower = event.key === "ArrowLeft" || event.key === "ArrowDown";
+    if (!lower && event.key !== "ArrowRight" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    // Arrow keys jump between catalog prices. Dragging still supports individual cents.
+    const nextLimit = products.reduce((next, { price }) => {
+      if (lower && price < priceLimit) return Math.max(next, price);
+      if (!lower && price > priceLimit) return Math.min(next, price);
+      return next;
+    }, lower ? 0 : sliderMax);
+    setPriceLimit(nextLimit);
   }
 
   return (
@@ -393,9 +432,9 @@ export default function Storefront() {
       </a>
       <div className="announcement">
         <span>Robots for home, work and companionship.</span>
-        <button type="button" onClick={() => showCatalog(true)}>
+        <a href="#robots" onClick={() => showCatalog(true)}>
           Meet your robot <Icon name="arrow" size={16} />
-        </button>
+        </a>
       </div>
       <header className="site-header container">
         <a href="#" aria-label="MornLark home">
@@ -405,13 +444,13 @@ export default function Storefront() {
           className={menuOpen ? "main-nav is-open" : "main-nav"}
           aria-label="Main navigation"
         >
-          <button
-            type="button"
+          <a
+            href="#robots"
             className="nav-link"
             onClick={() => showCatalog(true)}
           >
             Shop robots <Icon name="chevron" size={14} />
-          </button>
+          </a>
           <a href="#why-robo" onClick={() => setMenuOpen(false)}>
             Why MornLark?
           </a>
@@ -512,16 +551,17 @@ export default function Storefront() {
               routines.
             </p>
             <div className="hero-buttons">
-              <button
-                type="button"
+              <a
+                href="#robots"
                 className="button button-dark"
                 onClick={() => showCatalog(true)}
               >
                 Explore robots <Icon name="arrow-up" size={18} />
-              </button>
+              </a>
               <button
                 type="button"
                 className="button button-text"
+                disabled={products.length === 0}
                 onClick={() => {
                   setMatch("");
                   openPanel("match");
@@ -535,25 +575,27 @@ export default function Storefront() {
             <div className="hero-image">
               <Image
                 src="/images/robot-hero.webp"
-                alt="Atlas One, a white humanoid robot with green eyes and articulated hands"
+                alt="A white humanoid robot with green eyes and articulated hands"
                 fill
                 priority
                 unoptimized
                 sizes="(max-width: 960px) 100vw, 55vw"
               />
             </div>
-            <figcaption>
-              <button
-                type="button"
-                className="hero-product-label"
-                onClick={() => openProduct(products[0])}
-              >
-                <span>Meet Atlas One</span>
-                <span>
-                  {money(products[0].price)} <Icon name="arrow-up" size={18} />
-                </span>
-              </button>
-            </figcaption>
+            {heroProduct && (
+              <figcaption>
+                <button
+                  type="button"
+                  className="hero-product-label"
+                  onClick={() => openProduct(heroProduct)}
+                >
+                  <span>Meet {heroProduct.name}</span>
+                  <span>
+                    {money(heroProduct.price)} <Icon name="arrow-up" size={18} />
+                  </span>
+                </button>
+              </figcaption>
+            )}
           </figure>
         </section>
 
@@ -591,12 +633,12 @@ export default function Storefront() {
               <div className="filter-wrap">
                 <button
                   type="button"
-                  className={`filter-button ${priceLimit < 3000 ? "filter-active" : ""}`}
+                  className={`filter-button ${priceLimit < sliderMax ? "filter-active" : ""}`}
                   onClick={() => setFiltersOpen(!filtersOpen)}
                   aria-expanded={filtersOpen}
                 >
                   <Icon name="filter" size={16} />
-                  Filters{priceLimit < 3000 && <span className="filter-dot" />}
+                  Filters{priceLimit < sliderMax && <span className="filter-dot" />}
                 </button>
                 {filtersOpen && (
                   <div className="filter-popover">
@@ -617,17 +659,19 @@ export default function Storefront() {
                     <input
                       id="price"
                       type="range"
-                      min="350"
-                      max="3000"
-                      step="50"
+                      min="0"
+                      max={sliderMax}
+                      step="0.01"
+                      disabled={sliderMax === 0}
                       value={priceLimit}
+                      onKeyDown={stepPriceLimit}
                       onChange={(e) => setPriceLimit(Number(e.target.value))}
                     />
                     <div className="filter-bottom">
                       <button
                         type="button"
                         className="text-link"
-                        onClick={() => setPriceLimit(3000)}
+                        onClick={() => setPriceLimit(null)}
                       >
                         Reset
                       </button>
@@ -653,7 +697,7 @@ export default function Storefront() {
               </label>
             </div>
           </div>
-          {(query || priceLimit < 3000) && (
+          {(query || priceLimit < sliderMax) && (
             <div className="active-filters">
               <span>
                 {visibleProducts.length}{" "}
@@ -702,7 +746,9 @@ export default function Storefront() {
                     </button>
                   </div>
                   <p>{product.tagline}</p>
-                  <p className="product-spec">{product.features[0]}</p>
+                  {product.features[0] && (
+                    <p className="product-spec">{product.features[0]}</p>
+                  )}
                   <div className="product-bottom">
                     <div className="product-price">
                       {money(product.price)}
@@ -723,7 +769,12 @@ export default function Storefront() {
               </article>
             ))}
           </div>
-          {visibleProducts.length === 0 && (
+          {products.length === 0 ? (
+            <div className="empty-state">
+              <h3>No robots available yet.</h3>
+              <p>Check back for new additions to the collection.</p>
+            </div>
+          ) : visibleProducts.length === 0 && (
             <div className="empty-state">
               <Icon name="search" size={34} />
               <h3>No robots found.</h3>
@@ -754,6 +805,7 @@ export default function Storefront() {
             <button
               type="button"
               className="text-link"
+              disabled={products.length === 0}
               onClick={() => {
                 setMatch("");
                 openPanel("match");
@@ -853,7 +905,7 @@ export default function Storefront() {
       )}
 
       {selected && (
-        <Modal title={selected.name} onClose={() => setSelected(null)} wide>
+        <Modal title={selected.name} onClose={() => setSelectedId(null)} wide>
           <div className="product-detail">
             <ProductArt product={selected} />
             <div className="detail-copy">
@@ -899,7 +951,7 @@ export default function Storefront() {
                   className="button button-dark"
                   onClick={() => {
                     addToCart(selected, quantity);
-                    setSelected(null);
+                    setSelectedId(null);
                   }}
                 >
                   Add to bag <Icon name="bag" size={17} />
@@ -957,7 +1009,7 @@ export default function Storefront() {
               <>
                 <div className="cart-items">
                   {products
-                    .filter((p) => cart[p.id])
+                    .filter((p) => quantityInCart(cart, p.id) > 0)
                     .map((p) => (
                       <div className="cart-item" key={p.id}>
                         <ProductArt product={p} />
@@ -1086,49 +1138,24 @@ export default function Storefront() {
             <div className="match-content">
               <p>What would make your everyday a little better?</p>
               <div className="match-options">
-                {[
-                  {
-                    id: "cleanbot",
-                    icon: "spark",
-                    label: "A home that takes care of itself",
-                    text: "Less cleaning, more living.",
-                  },
-                  {
-                    id: "scout",
-                    icon: "heart",
-                    label: "A little adventure and company",
-                    text: "Meet your four-legged sidekick.",
-                  },
-                  {
-                    id: "atlas",
-                    icon: "bag",
-                    label: "A more capable workday",
-                    text: "An extra pair of very smart hands.",
-                  },
-                  {
-                    id: "miko",
-                    icon: "headphones",
-                    label: "A friend for my desk",
-                    text: "Small size. Big personality.",
-                  },
-                ].map((option) => (
+                {products.map((product) => (
                   <button
                     type="button"
-                    key={option.id}
+                    key={product.id}
                     className={
-                      match === option.id
+                      match === product.id
                         ? "match-option chosen"
                         : "match-option"
                     }
-                    onClick={() => setMatch(option.id)}
+                    onClick={() => setMatch(product.id)}
                   >
-                    <Icon name={option.icon as IconName} size={23} />
+                    <Icon name={matchIcons[product.category]} size={23} />
                     <span>
-                      <strong>{option.label}</strong>
-                      <span>{option.text}</span>
+                      <strong>{product.tagline || product.name}</strong>
+                      <span>{product.features[0] ?? product.category}</span>
                     </span>
                     <Icon
-                      name={match === option.id ? "check" : "arrow"}
+                      name={match === product.id ? "check" : "arrow"}
                       size={17}
                     />
                   </button>
@@ -1136,11 +1163,10 @@ export default function Storefront() {
               </div>
               <button
                 type="button"
-                disabled={!match}
+                disabled={!matchedProduct}
                 className="button button-dark full-width"
                 onClick={() => {
-                  const robot = products.find((p) => p.id === match);
-                  if (robot) openProduct(robot);
+                  if (matchedProduct) openProduct(matchedProduct);
                 }}
               >
                 Meet your match <Icon name="arrow" size={17} />
@@ -1273,6 +1299,7 @@ export default function Storefront() {
               <button
                 type="button"
                 className="button button-dark"
+                disabled={products.length === 0}
                 onClick={() => {
                   setMatch("");
                   setPanel("match");

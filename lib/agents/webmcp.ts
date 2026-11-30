@@ -1,11 +1,5 @@
-import {
-  getProduct,
-  productIdInput,
-  quoteInput,
-  createQuote,
-  searchInput,
-  searchProducts,
-} from "./catalog";
+import type { Product } from "@/app/catalog";
+import { createCatalog, productIdInput, searchInput } from "./catalog";
 
 type Tool = {
   name: string;
@@ -26,12 +20,15 @@ type Actions = {
   view: (id: string) => void;
 };
 
-export function registerStorefrontTools(actions: Actions) {
+export function registerStorefrontTools(actions: Actions, products: Product[]) {
   // Early implementations expose navigator.modelContext; the current draft uses document.modelContext.
   const context =
     (navigator as Navigator & { modelContext?: ModelContext }).modelContext ??
     (document as Document & { modelContext?: ModelContext }).modelContext;
   if (!context?.registerTool) return;
+  const { searchProducts, getProduct, createQuote } = createCatalog(
+    async () => products,
+  );
   const controller = new AbortController();
   const text = (value: unknown) => ({
     content: [{ type: "text", text: JSON.stringify(value) }],
@@ -66,7 +63,7 @@ export function registerStorefrontTools(actions: Actions) {
       execute: async (input) => {
         const filters = searchInput.parse(input);
         actions.search(filters);
-        return text(searchProducts(filters));
+        return text(await searchProducts(filters));
       },
     },
     {
@@ -81,7 +78,7 @@ export function registerStorefrontTools(actions: Actions) {
       },
       annotations: { readOnlyHint: true },
       execute: async (input) =>
-        text(getProduct(productIdInput.parse(input).id)),
+        text(await getProduct(productIdInput.parse(input).id)),
     },
     {
       name: "view_robot",
@@ -95,7 +92,7 @@ export function registerStorefrontTools(actions: Actions) {
       },
       annotations: { readOnlyHint: true },
       execute: async (input) => {
-        const product = getProduct(productIdInput.parse(input).id);
+        const product = await getProduct(productIdInput.parse(input).id);
         actions.view(product.id);
         return text(product);
       },
@@ -156,7 +153,7 @@ export function registerStorefrontTools(actions: Actions) {
         required: ["items"],
       },
       annotations: { readOnlyHint: true },
-      execute: async (input) => text(createQuote(quoteInput.parse(input))),
+      execute: async (input) => text(await createQuote(input)),
     },
   ];
   for (const tool of tools) {

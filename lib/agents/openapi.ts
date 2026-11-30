@@ -11,6 +11,12 @@ const errorResponses = {
   "415": jsonResponse(ref("Problem"), "Use application/json"),
 };
 
+const problemResponse = (description: string) => ({
+  description,
+  content: { "application/problem+json": { schema: ref("Problem") } },
+});
+const catalogUnavailable = problemResponse("Product catalog temporarily unavailable");
+
 export function openApiDocument() {
   return {
     openapi: "3.1.0",
@@ -65,6 +71,7 @@ export function openApiDocument() {
           responses: {
             "200": jsonResponse(ref("Catalog")),
             "400": errorResponses["400"],
+            "503": catalogUnavailable,
           },
         },
       },
@@ -83,6 +90,7 @@ export function openApiDocument() {
           responses: {
             "200": jsonResponse(ref("Product")),
             "404": jsonResponse(ref("Problem"), "Product not found"),
+            "503": catalogUnavailable,
           },
         },
       },
@@ -98,6 +106,7 @@ export function openApiDocument() {
             "200": jsonResponse(ref("Quote")),
             ...errorResponses,
             "404": jsonResponse(ref("Problem"), "Unknown product"),
+            "503": catalogUnavailable,
           },
         },
       },
@@ -160,16 +169,16 @@ export function openApiDocument() {
           responses: {
             "201": jsonResponse(ref("CheckoutPreview")),
             ...errorResponses,
-            "503": jsonResponse(
-              ref("Problem"),
-              "Server signing secrets have not been configured",
-            ),
+            "404": problemResponse("Unknown product"),
+            "422": problemResponse("Selected product details exceed checkout preview capacity"),
+            "503": problemResponse("Catalog or checkout signing configuration unavailable"),
           },
         },
       },
       "/api/commerce/checkout_sessions/{id}": {
         get: {
           operationId: "getCheckoutPreview",
+          summary: "Retrieve the original quoted items and prices until the preview expires",
           parameters: [
             {
               name: "id",
@@ -180,12 +189,9 @@ export function openApiDocument() {
           ],
           responses: {
             "200": jsonResponse(ref("CheckoutPreview")),
-            "404": jsonResponse(ref("Problem"), "Invalid preview"),
-            "410": jsonResponse(ref("Problem"), "Expired preview"),
-            "503": jsonResponse(
-              ref("Problem"),
-              "Server signing secrets have not been configured",
-            ),
+            "404": problemResponse("Invalid preview"),
+            "410": problemResponse("Expired preview"),
+            "503": problemResponse("Checkout signing configuration unavailable"),
           },
         },
       },
@@ -288,6 +294,7 @@ export function openApiDocument() {
           responses: {
             "200": jsonResponse({ type: "object" }),
             ...errorResponses,
+            "503": catalogUnavailable,
           },
         },
       },

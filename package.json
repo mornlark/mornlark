@@ -7,9 +7,10 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "db:setup": "node --env-file-if-exists=.env.local --import tsx scripts/setup-products.ts",
     "agents:keys": "node scripts/generate-agent-keys.mjs",
     "agents:fetch": "node --env-file-if-exists=.env.local --import tsx scripts/agent-request.ts",
-    "test:agents": "node --import tsx tests/agents.test.ts && node --import tsx tests/payments.test.ts",
+    "test:agents": "node --import tsx tests/agents.test.ts && node --import tsx tests/agent-origins.test.ts && node --import tsx tests/checkout-preview.test.ts && node --import tsx tests/payments.test.ts",
     "test:agents:http": "node --import tsx tests/agents-http.test.ts"
   },
   "dependencies": {
@@ -20,6 +21,7 @@
     "@x402/paywall": "^2.30.0",
     "mppx": "^0.18.0",
     "next": "16.4.6",
+    "pg": "^8.23.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "viem": "^2.57.18",
@@ -28,6 +30,7 @@
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "ajv": "^8.20.0",

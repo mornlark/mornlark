@@ -1,21 +1,27 @@
+import { CatalogUnavailableError } from "@/app/catalog";
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import {
-  createQuote,
-  getProduct,
   searchInput,
-  searchProducts,
   quoteInput,
   productIdInput,
   AgentError,
 } from "./catalog";
+import { createQuote, getProduct, searchProducts } from "./server-catalog";
 import { checkOrigin, problem, publicHeaders } from "./http";
 import { AGENT_VERSION, absoluteUrl } from "./site";
 
 const result = (value: unknown) => ({
   content: [{ type: "text" as const, text: JSON.stringify(value) }],
 });
+function toolError(error: unknown, fallback: string) {
+  const message = error instanceof AgentError || error instanceof CatalogUnavailableError
+    ? error.message
+    : fallback;
+  return { ...result({ error: message }), isError: true };
+}
+
 const annotations = {
   readOnlyHint: true,
   destructiveHint: false,
@@ -39,7 +45,7 @@ export function createMcpServer() {
       inputSchema: searchInput.shape,
       annotations,
     },
-    (input) => result(searchProducts(input)),
+    async (input) => result(await searchProducts(input)),
   );
   server.registerTool(
     "get_robot",
@@ -49,11 +55,11 @@ export function createMcpServer() {
       inputSchema: productIdInput.shape,
       annotations,
     },
-    ({ id }) => {
+    async ({ id }) => {
       try {
-        return result(getProduct(id));
-      } catch {
-        return { ...result({ error: "Product not found." }), isError: true };
+        return result(await getProduct(id));
+      } catch (error) {
+        return toolError(error, "Catalog unavailable.");
       }
     },
   );
@@ -65,19 +71,11 @@ export function createMcpServer() {
       inputSchema: quoteInput.shape,
       annotations,
     },
-    (input) => {
+    async (input) => {
       try {
-        return result(createQuote(input));
+        return result(await createQuote(input));
       } catch (error) {
-        return {
-          ...result({
-            error:
-              error instanceof AgentError
-                ? error.message
-                : "Invalid quote items.",
-          }),
-          isError: true,
-        };
+        return toolError(error, "Invalid quote items.");
       }
     },
   );
@@ -89,12 +87,12 @@ export function createMcpServer() {
         "Public illustrative catalog, updated from the storefront's product data.",
       mimeType: "application/json",
     },
-    (uri) => ({
+    async (uri) => ({
       contents: [
         {
           uri: uri.href,
           mimeType: "application/json",
-          text: JSON.stringify(searchProducts()),
+          text: JSON.stringify(await searchProducts()),
         },
       ],
     }),
@@ -106,13 +104,13 @@ export function createMcpServer() {
         "Compare the catalog against a user's needs without inventing product claims.",
       argsSchema: { needs: z.string().max(500) },
     },
-    ({ needs }) => ({
+    async ({ needs }) => ({
       messages: [
         {
           role: "user",
           content: {
             type: "text",
-            text: `Compare these illustrative robots for the following needs: ${needs}\nUse only the supplied specifications. All prices and products are illustrative; do not place an order.\n${JSON.stringify(searchProducts())}`,
+            text: `Compare these illustrative robots for the following needs: ${needs}\nUse only the supplied specifications. All prices and products are illustrative; do not place an order.\n${JSON.stringify(await searchProducts())}`,
           },
         },
       ],
@@ -123,10 +121,7 @@ export function createMcpServer() {
 
 export async function handleMcp(request: Request) {
   try {
-    checkOrigin(request);
-    const host = new URL(request.url).hostname;
-    if (!["mornlark.com", "localhost", "127.0.0.1", "[::1]"].includes(host))
-      throw new AgentError(403, "Unsupported host.");
+    checkOrigin(request, { requireKnownHost: true });
     const server = createMcpServer();
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,

@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { AgentError, createQuote, getProduct, searchProducts } from "./catalog";
+import { AgentError } from "./catalog";
+import { createQuote, getProduct, searchProducts } from "./server-catalog";
 import { checkOrigin, json, problem, readJson } from "./http";
 import { AP2_EXTENSION } from "./site";
 
@@ -66,11 +67,11 @@ export async function handleA2a(request: Request) {
     const data = message.parts.find((part) => part.data)?.data;
     let output: unknown;
     if (data?.action === "get_robot" && typeof data.id === "string")
-      output = getProduct(data.id);
+      output = await getProduct(data.id);
     else if (data?.action === "preview_quote")
-      output = createQuote({ items: data.items });
+      output = await createQuote({ items: data.items });
     else if (data?.action === "search_robots")
-      output = searchProducts(data.filters ?? {});
+      output = await searchProducts(data.filters ?? {});
     else if (data)
       throw new AgentError(
         400,
@@ -81,7 +82,7 @@ export async function handleA2a(request: Request) {
         .map((part) => part.text ?? "")
         .join(" ")
         .trim();
-      output = searchProducts({
+      output = await searchProducts({
         query: /^(list|catalog|show all)( robots)?[.!]?$/i.test(text)
           ? ""
           : text.replace(/^search\s+/i, ""),

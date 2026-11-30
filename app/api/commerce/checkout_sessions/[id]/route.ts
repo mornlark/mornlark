@@ -5,7 +5,7 @@ export async function GET(
   context: RouteContext<"/api/commerce/checkout_sessions/[id]">,
 ) {
   try {
-    return json(getCheckoutPreview((await context.params).id));
+    return json(await getCheckoutPreview((await context.params).id));
   } catch (error) {
     return problem(error);
   }

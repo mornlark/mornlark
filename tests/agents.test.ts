@@ -3,8 +3,8 @@ import { after, test } from "node:test";
 import { createHash, verify } from "node:crypto";
 import Ajv2020 from "ajv/dist/2020";
 import addFormats from "ajv-formats";
-import { products } from "../app/catalog";
-import { createQuote, getProduct, searchProducts } from "../lib/agents/catalog";
+import { sampleProducts } from "../data/sample-products";
+import { createCatalog } from "../lib/agents/catalog";
 import { homepageMarkdown, prefersMarkdown } from "../lib/agents/content";
 import { checkOrigin, readJson } from "../lib/agents/http";
 import {
@@ -26,6 +26,11 @@ import { AP2_EXTENSION } from "../lib/agents/site";
 import { registerStorefrontTools } from "../lib/agents/webmcp";
 import { configureTestIdentity } from "./identity";
 
+const { createQuote, getProduct, searchProducts } = createCatalog(
+  async () => sampleProducts,
+);
+// The checkout and A2A handlers should use the sample catalog in this test process.
+delete process.env.DATABASE_URL;
 const identity = configureTestIdentity();
 after(identity.restore);
 
@@ -49,15 +54,15 @@ test("Markdown negotiation honors explicit media types, q values, and HTML defau
     "TEXT/MARKDOWN; charset=utf-8",
   ])
     assert.equal(prefersMarkdown(value), true, value);
-  const text = homepageMarkdown();
+  const text = homepageMarkdown(sampleProducts);
   assert.ok(text.startsWith("# MornLark\n\n"));
   assert.ok(!text.includes("<div"));
-  for (const product of products) assert.ok(text.includes(product.name));
+  for (const product of sampleProducts) assert.ok(text.includes(product.name));
   assert.match(text, /illustrative catalog/);
 });
 
-test("Catalog filters share storefront prices without fabricated reviews", () => {
-  const catalog = searchProducts({ maxPrice: 1000, sort: "price-low" });
+test("Catalog filters share storefront prices without fabricated reviews", async () => {
+  const catalog = await searchProducts({ maxPrice: 1000, sort: "price-low" });
   assert.ok(catalog.total > 0);
   assert.ok(
     catalog.products.every((product) => product.price.amount <= 100_000),
@@ -66,15 +71,18 @@ test("Catalog filters share storefront prices without fabricated reviews", () =>
     catalog.products.map((p) => p.price.amount),
     catalog.products.map((p) => p.price.amount).sort((a, b) => a - b),
   );
-  assert.equal(searchProducts({ query: "SCOUT" }).products[0].id, "scout");
-  assert.ok(!("reviews" in getProduct("scout")));
-  assert.throws(() => getProduct("missing"), /not found/);
-  assert.throws(() => searchProducts({ maxPrice: NaN }));
-  assert.throws(() => searchProducts({ category: "invented" }));
+  assert.equal(
+    (await searchProducts({ query: "SCOUT" })).products[0].id,
+    "scout",
+  );
+  assert.ok(!("reviews" in (await getProduct("scout"))));
+  await assert.rejects(() => getProduct("missing"), /not found/);
+  await assert.rejects(() => searchProducts({ maxPrice: NaN }));
+  await assert.rejects(() => searchProducts({ category: "invented" }));
 });
 
-test("Quotes calculate server prices, consolidate duplicates, and reject client prices", () => {
-  const quote = createQuote({
+test("Quotes calculate server prices, consolidate duplicates, and reject client prices", async () => {
+  const quote = await createQuote({
     items: [
       { id: "scout", quantity: 2 },
       { id: "scout", quantity: 1 },
@@ -96,7 +104,18 @@ test("Quotes calculate server prices, consolidate duplicates, and reject client 
       ],
     },
   ])
-    assert.throws(() => createQuote(input));
+    await assert.rejects(() => createQuote(input));
+});
+
+test("Catalog reads reflect price changes and return exact USD cents", async () => {
+  const product = { ...sampleProducts[0], price: 1.1 };
+  const catalog = createCatalog(async () => [product]);
+  assert.equal((await catalog.getProduct(product.id)).price.amount, 110);
+
+  product.price = 0.29;
+  const quote = await catalog.createQuote({ items: [{ id: product.id, quantity: 3 }] });
+  assert.equal(quote.items[0].unit_amount, 29);
+  assert.equal(quote.total_amount, 87);
 });
 
 test("JSON readers bound actual streamed bytes and enforce MIME, UTF-8, and origins", async () => {
@@ -149,15 +168,15 @@ test("Published skill digests cover exact UTF-8 artifacts", () => {
   }
 });
 
-test("OpenAPI schemas validate actual catalog and quote responses", () => {
+test("OpenAPI schemas validate actual catalog and quote responses", async () => {
   const doc = openApiDocument();
   const ajv = new Ajv2020({ strict: false });
   addFormats(ajv);
   ajv.addSchema({ $id: "https://test.example/openapi", ...doc });
   for (const [name, output] of [
-    ["Catalog", searchProducts()],
-    ["Product", getProduct("scout")],
-    ["Quote", createQuote({ items: [{ id: "scout", quantity: 1 }] })],
+    ["Catalog", await searchProducts()],
+    ["Product", await getProduct("scout")],
+    ["Quote", await createQuote({ items: [{ id: "scout", quantity: 1 }] })],
   ] as const) {
     const valid = ajv.compile({
       $ref: `https://test.example/openapi#/components/schemas/${name}`,
@@ -222,13 +241,13 @@ test("Web Bot Auth signatures independently verify and bind body, destination, a
   );
 });
 
-test("Signed previews reject tampering and expiration; checkout never enables payment", () => {
-  const preview = createCheckoutPreview({
+test("Signed previews reject tampering and expiration; checkout never enables payment", async () => {
+  const preview = await createCheckoutPreview({
     items: [{ id: "miko", quantity: 2 }],
   });
   assert.equal(preview.payment_execution, false);
   assert.equal(
-    getCheckoutPreview(preview.id).quote.total_amount,
+    (await getCheckoutPreview(preview.id)).quote.total_amount,
     preview.quote.total_amount,
   );
   assert.deepEqual(
@@ -250,7 +269,7 @@ test("Signed previews reject tampering and expiration; checkout never enables pa
     () => unsealSession(`e30.${sealed.split(".")[1]}`),
     /not found/,
   );
-  assert.throws(
+  await assert.rejects(
     () =>
       getCheckoutPreview(
         sealSession({
@@ -344,14 +363,17 @@ test("WebMCP exposes five bounded tools and aborts their registrations on cleanu
         configurable: true,
         value: owner === "document" ? { modelContext: context } : {},
       });
-      const cleanup = registerStorefrontTools({
-        search: (input) => {
-          searched = input;
+      const cleanup = registerStorefrontTools(
+        {
+          search: (input) => {
+            searched = input;
+          },
+          view: (id) => {
+            shown = id;
+          },
         },
-        view: (id) => {
-          shown = id;
-        },
-      });
+        sampleProducts,
+      );
       assert.equal(Object.keys(tools).length, 5);
       await tools.search_robots.execute({ query: "scout" });
       assert.deepEqual(searched, { query: "scout" });

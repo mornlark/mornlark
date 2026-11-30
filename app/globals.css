@@ -110,7 +110,7 @@ svg {
   color: var(--color-ink-2);
   font-size: var(--text-sm);
 }
-.announcement button {
+.announcement a {
   display: inline-flex;
   align-items: center;
   gap: var(--space-xs);
@@ -534,6 +534,12 @@ h2 {
 .art-miko {
   background-position: 100% 100%;
 }
+.art-placeholder {
+  display: grid;
+  place-items: center;
+  background-image: none;
+  color: var(--color-muted);
+}
 .product-image-button .product-art {
   background-size: 200% 200%;
 }
@@ -904,6 +910,16 @@ del {
 .empty-state {
   padding-block: var(--space-xl);
   text-align: center;
+}
+.catalog-status {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-lg);
+  padding-block: var(--space-3xl);
+  text-align: center;
+}
+.catalog-status h1 {
+  font-size: var(--text-2xl);
 }
 .empty-state > svg {
   margin: 0 auto var(--space-lg);

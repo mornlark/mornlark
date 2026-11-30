@@ -60,7 +60,7 @@ ACP discovery: ${absoluteUrl("/.well-known/acp.json")}. The profile identifies c
 
 UCP discovery: ${absoluteUrl("/.well-known/ucp")}. The current ucp envelope advertises MornLark's own com.mornlark.catalog service and search capability, with empty payment handlers. Top-level compatibility fields are included for the requested scanner format. No dev.ucp.shopping.checkout capability is claimed.
 
-POST /api/commerce/checkout_sessions with the quote input creates a signed, 15-minute preview; GET /api/commerce/checkout_sessions/{id} reads it. Server secrets must be configured first. No personal information is accepted or retained. Session IDs contain signed product selections only. Completion always returns HTTP 409. Previews are stateless and are not durable order records.
+POST /api/commerce/checkout_sessions with the quote input creates a signed, 15-minute preview. GET /api/commerce/checkout_sessions/{id} returns its original product names, quantities and prices even after the catalog changes. The session ID contains those quoted items and their expiry so any instance can serve it. Earlier session IDs use the bundled catalog from which they were issued before the database rollout. A selection whose product details exceed the session ID capacity returns HTTP 422 at creation. Server signing secrets must be configured. The service accepts no personal information and completion always returns HTTP 409.
 
 ## MPP and x402 test resources
 

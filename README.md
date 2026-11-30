@@ -9,14 +9,49 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:3000. For a production check:
+Open http://localhost:3000. With `DATABASE_URL` unset, the app displays four sample robots. For a production check:
 
 ```sh
 npm run build
 npm run start
 ```
 
-Use the existing Cloudflare deployment workflow. No Sites hosting or deployment configuration is added.
+## Deploy to Google Cloud Run
+
+Once the Dockerfile is on GitHub, open **Cloud Run → Connect repository** and select **Cloud Build**. Choose `mornlark/mornlark`, set the branch to `^main$`, and select **Dockerfile** with source location `/Dockerfile`. Choose your region and select **Allow public access** for a public storefront. The console creates the trigger. Each push to `main` runs lint, the agent and payment tests, and the production build before Cloud Run deploys the image. [Cloud Run continuous deployment guide](https://docs.cloud.google.com/run/docs/continuous-deployment)
+
+The container listens on Cloud Run's `PORT` (default `8080`). Open `/api/health` on the service URL to verify a revision. It serves the sample catalog by default. For the PostgreSQL catalog, set `DATABASE_URL` as a runtime secret after initializing the database as described below.
+
+To use MCP and browser agent requests on the Cloud Run service URL, set the runtime environment variable `AGENT_PUBLIC_ORIGIN` to the service's HTTPS origin (for example, `https://your-service.run.app`). The canonical `https://mornlark.com` origin is supported by default. If you use a reverse proxy, preserve the public `Host` header when forwarding requests.
+
+## Connect the product catalog to PostgreSQL
+
+Create a PostgreSQL database for MornLark, or use an existing database with a dedicated catalog schema on its search path. Set `DATABASE_URL` in `.env.local` to its connection string. For example, a local database might use the following setting with your own username and password.
+
+```dotenv
+DATABASE_URL=postgresql://username:password@localhost:5432/mornlark
+```
+
+With the npm dependencies installed, run:
+
+```sh
+npm run db:setup
+npm run dev
+```
+
+The setup command creates the `products` table and inserts four sample robots in one transaction. Running it again adds missing sample IDs and preserves edits to existing rows. For an initially empty catalog, apply [the schema](db/schema.sql) with your SQL client instead. Setup needs table creation and insert permissions. The running app only reads products.
+
+Visit [the storefront](http://localhost:3000) or [the JSON catalog](http://localhost:3000/api/products). To try a change, run the following SQL in your database and refresh either page:
+
+```sql
+UPDATE products SET price_cents = 32999 WHERE id = 'miko';
+```
+
+Prices use integer USD cents (`32999` displays as $329.99). Featured order uses `sort_order`, then `id`. A new row needs an ID, name, tagline, description, category, and price. The supported categories are `Home & living`, `Companions`, and `Work & industry`. The optional `art` column selects one of the four bundled robot photos.
+
+Set the same server-side environment variable on your host when deploying, using the provider's connection string and TLS settings. The storefront, Markdown catalog, product API, agent tools, and quote previews use the configured table. An empty table displays an empty catalog. A connection failure reports an unavailable catalog.
+
+On Node.js the app reuses a small connection pool. On Cloudflare Workers it closes each connection after the query to respect the lifetime of a Worker request. [Cloudflare connection lifecycle](https://developers.cloudflare.com/hyperdrive/concepts/connection-lifecycle/)
 
 ## Storefront
 
@@ -31,7 +66,10 @@ The catalog is illustrative. Checkout does not process payments or create fulfil
 
 ## Editing
 
-- `app/catalog.ts`: sample products, prices, descriptions, and features.
+- `db/schema.sql`: PostgreSQL product columns and constraints.
+- `data/sample-products.ts`: initial seed and demo products.
+- `lib/products.ts`: server-side product reads.
+- `app/catalog.ts`: shared product types, categories, and price formatting.
 - `app/storefront.tsx`: browsing and shopping interactions.
 - `app/globals.css`: responsive layout and styling.
 - `app/tokens.css`: shared color, typography, spacing, and control tokens.
@@ -101,6 +139,6 @@ npx tsc --noEmit
 npm run build -- --webpack
 ```
 
-With a local server running on port 3100 (`npm run dev -- --webpack --port 3100`), run `npm run test:agents:http`. Set `AGENT_EXPECT_SIGNING=1` to require the configured checkout-preview success path. `AGENT_TEST_URL` selects a different test server. The suite checks real HTTP responses, exact skill hashes, referenced resources, REST validation, MCP client round trips, A2A messages, and disabled payment routes. It does not perform payment transactions.
+Run the HTTP suite against a server using the four unmodified sample products. For a local check, start `DATABASE_URL= npm run dev -- --webpack --port 3100` and run `npm run test:agents:http` in another terminal. Set `AGENT_EXPECT_SIGNING=1` to require the signed checkout-preview success path. `AGENT_TEST_URL` selects a different test server. The suite checks real HTTP responses, exact skill hashes, referenced resources, REST validation, MCP client round trips, A2A messages, and disabled payment routes.
 
-After merging and deploying through the existing Cloudflare workflow, run the readiness scan above. Local tests cannot establish the live domain's scan results. Browser WebMCP detection depends on native browser support; unsupported browsers retain the standard storefront. If Cloudflare manages robots or rewrites response headers, preserve these origin declarations and the distinction between HTML and Markdown.
+After deploying to the public domain, run the readiness scan above. Local tests cannot establish the live domain's scan results. Browser WebMCP detection depends on native browser support; unsupported browsers retain the standard storefront. If Cloudflare manages robots or rewrites response headers, preserve these origin declarations and the distinction between HTML and Markdown.

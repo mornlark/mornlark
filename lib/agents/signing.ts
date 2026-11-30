@@ -8,9 +8,16 @@ import {
   timingSafeEqual,
   verify,
 } from "node:crypto";
+import { deflateRawSync, inflateRawSync } from "node:zlib";
 import keys from "@/config/agent-public-keys.json";
 import { AgentError } from "./catalog";
 import { SITE_ORIGIN } from "./site";
+
+const MAX_SESSION_ID_LENGTH = 4096;
+const MAX_SESSION_BYTES = 16 * 1024;
+const oversizedSelection = "The selected product details are too large for a checkout preview.";
+// The preview JWT carries both the quote and its bounded session ID.
+const MAX_SIGNED_DOCUMENT_LENGTH = 32 * 1024;
 
 export function publicJwks(): { keys: typeof keys.keys } {
   const configured = process.env.AGENT_SIGNING_PUBLIC_JWKS;
@@ -91,7 +98,7 @@ export function signSandboxDocument(payload: Record<string, unknown>) {
 }
 
 export function verifySandboxDocument(token: string) {
-  if (token.length > 8192)
+  if (token.length > MAX_SIGNED_DOCUMENT_LENGTH)
     throw new AgentError(400, "Signed document is too large.");
   const parts = token.split(".");
   if (parts.length !== 3) throw new AgentError(400, "Invalid signed document.");
@@ -180,12 +187,18 @@ export function sealSession(value: unknown) {
   const secret = process.env.AGENT_SESSION_SECRET;
   if (!secret || secret.length < 64)
     throw new AgentError(503, "Sandbox checkout signing is not configured.");
-  const payload = Buffer.from(JSON.stringify(value)).toString("base64url");
-  return `${payload}.${createHmac("sha256", secret).update(payload).digest("base64url")}`;
+  const snapshot = Buffer.from(JSON.stringify(value));
+  if (snapshot.byteLength > MAX_SESSION_BYTES)
+    throw new AgentError(422, oversizedSelection);
+  const payload = "~" + deflateRawSync(snapshot).toString("base64url");
+  const token = `${payload}.${createHmac("sha256", secret).update(payload).digest("base64url")}`;
+  if (token.length > MAX_SESSION_ID_LENGTH)
+    throw new AgentError(422, oversizedSelection);
+  return token;
 }
 
 export function unsealSession(token: string): unknown {
-  if (token.length > 4096)
+  if (token.length > MAX_SESSION_ID_LENGTH)
     throw new AgentError(400, "Session identifier is too large.");
   const secret = process.env.AGENT_SESSION_SECRET;
   if (!secret || secret.length < 64)
@@ -198,7 +211,13 @@ export function unsealSession(token: string): unknown {
   if (expected.length !== actual.length || !timingSafeEqual(expected, actual))
     throw new AgentError(404, "Session not found.");
   try {
-    return JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    // Legacy IDs encode plain JSON. Authenticate both formats before decoding.
+    const snapshot = payload.startsWith("~")
+      ? inflateRawSync(Buffer.from(payload.slice(1), "base64url"), {
+          maxOutputLength: MAX_SESSION_BYTES,
+        })
+      : Buffer.from(payload, "base64url");
+    return JSON.parse(snapshot.toString("utf8"));
   } catch {
     throw new AgentError(404, "Session not found.");
   }

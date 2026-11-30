@@ -1,23 +1,41 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { AgentError, createQuote, quoteInput } from "./catalog";
+import { sampleProducts } from "@/data/sample-products";
+import {
+  AgentError,
+  createCatalog,
+  quoteFromLines,
+  quoteInput,
+  quoteLine,
+} from "./catalog";
+import { createQuote } from "./server-catalog";
 import { sealSession, signSandboxDocument, unsealSession } from "./signing";
 import { absoluteUrl } from "./site";
 
-const sessionSchema = z
+const sessionBase = z
   .object({
-    version: z.literal(1),
     mode: z.literal("sandbox"),
     nonce: z.string().uuid(),
     expires: z.number().int().positive(),
-    items: quoteInput.shape.items,
   })
   .strict();
 
-function preview(id: string, session: z.infer<typeof sessionSchema>) {
-  if (session.expires <= Math.floor(Date.now() / 1000))
-    throw new AgentError(410, "Checkout preview has expired.");
-  const quote = createQuote({ items: session.items });
+const sessionSchema = z.discriminatedUnion("version", [
+  sessionBase.extend({ version: z.literal(1), items: quoteInput.shape.items }),
+  sessionBase.extend({
+    version: z.literal(2),
+    items: z.array(quoteLine).min(1).max(20),
+  }),
+]);
+
+// Version 1 was issued before the database rollout, against the bundled catalog.
+const legacyCatalog = createCatalog(async () => sampleProducts);
+
+function preview(
+  id: string,
+  session: z.infer<typeof sessionSchema>,
+  quote: Awaited<ReturnType<typeof createQuote>>,
+) {
   return {
     id,
     mode: "sandbox",
@@ -49,21 +67,26 @@ function preview(id: string, session: z.infer<typeof sessionSchema>) {
   };
 }
 
-export function createCheckoutPreview(input: unknown) {
-  const { items } = quoteInput.parse(input);
-  createQuote({ items });
+export async function createCheckoutPreview(input: unknown) {
+  const quote = await createQuote(input);
   const session = {
-    version: 1 as const,
+    version: 2 as const,
     mode: "sandbox" as const,
     nonce: randomUUID(),
     expires: Math.floor(Date.now() / 1000) + 900,
-    items,
+    items: quote.items,
   };
   const id = sealSession(session);
-  return preview(id, session);
+  return preview(id, session, quote);
 }
 
-export function getCheckoutPreview(id: string) {
+export async function getCheckoutPreview(id: string) {
   const session = sessionSchema.parse(unsealSession(id));
-  return preview(id, session);
+  if (session.expires <= Math.floor(Date.now() / 1000))
+    throw new AgentError(410, "Checkout preview has expired.");
+  const quote =
+    session.version === 2
+      ? quoteFromLines(session.items)
+      : await legacyCatalog.createQuote({ items: session.items });
+  return preview(id, session, quote);
 }

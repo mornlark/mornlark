@@ -1,9 +1,9 @@
-import { products, money } from "@/app/catalog";
+import { money, type Product } from "@/app/catalog";
 import { absoluteUrl } from "./site";
 
 const escape = (text: string) => text.replace(/[\\`*_{}\[\]<>#|]/g, "\\$&");
 
-export function homepageMarkdown() {
+export function homepageMarkdown(products: Product[]) {
   return `# MornLark\n\nRobots for home, work and companionship.\n\nThis is an illustrative catalog. Checkout is a preview: no payment is collected and no products are shipped.\n\n## The robot collection\n\n${products
     .map(
       (product) =>

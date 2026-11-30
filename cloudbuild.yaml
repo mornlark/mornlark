@@ -1,6 +1,6 @@
 substitutions:
   _REGION: us-central1
-  _REPOSITORY: containers
+  _REPOSITORY: mornlark
   _SERVICE: nextjs-docker
 
 steps:

@@ -14,6 +14,25 @@ type ProductRow = Pick<
 // Retain the pool across requests and development module reloads.
 const pools = globalThis as typeof globalThis & { mornlarkCatalogPool?: Pool };
 
+function catalogConnectionString(value: string) {
+  if (
+    process.env.K_SERVICE !== "mornlark-git" ||
+    process.env.PGSSLMODE ||
+    !/^postgres(?:ql)?:\/\//i.test(value)
+  ) return value;
+
+  const url = new URL(value);
+  const host = url.searchParams.get("host") ?? decodeURIComponent(url.hostname);
+  const hasTlsOptions = [...url.searchParams.keys()].some((key) => key.startsWith("ssl"));
+  if (!host || host.startsWith("/") || hasTlsOptions) return value;
+
+  // The private IP has no certificate hostname. Its dedicated CA identifies the instance.
+  url.searchParams.set("uselibpqcompat", "true");
+  url.searchParams.set("sslmode", "verify-ca");
+  url.searchParams.set("sslrootcert", "/app/config/mornlark-cloud-sql-ca.crt");
+  return url.toString();
+}
+
 function getPool(connectionString: string) {
   const options = { connectionString, connectionTimeoutMillis: 5000 };
   if (globalThis.navigator?.userAgent === "Cloudflare-Workers") {
@@ -22,7 +41,12 @@ function getPool(connectionString: string) {
   }
 
   if (!pools.mornlarkCatalogPool) {
-    const pool = new Pool({ ...options, max: 5, allowExitOnIdle: true });
+    const pool = new Pool({
+      ...options,
+      connectionString: catalogConnectionString(connectionString),
+      max: 5,
+      allowExitOnIdle: true,
+    });
     pool.on("error", (error: NodeJS.ErrnoException) => {
       console.error("Idle PostgreSQL catalog connection failed", error.code);
     });

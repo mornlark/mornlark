@@ -18,6 +18,7 @@ ENV NODE_ENV=production \
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build --chown=node:node /app/public ./public
+COPY --chown=node:node config/mornlark-cloud-sql-ca.crt ./config/mornlark-cloud-sql-ca.crt
 
 USER node
 EXPOSE 8080

@@ -1,6 +1,6 @@
-# Next.js Docker Example - Standalone Mode
+# Mornlark Robotics shop
 
-A production-ready example demonstrating how to Dockerize Next.js applications using **standalone mode**. This example showcases best practices for containerizing Next.js apps with Docker.
+A Next.js storefront for a PostgreSQL robot catalog. Shoppers can browse and search products, compare prices, keep a bag on their device, and submit an order request. Checkout stores an order reference, contact details, item quantities and a snapshot of the catalog prices. Payment and fulfillment are handled separately.
 
 ## Features
 
@@ -15,6 +15,18 @@ A production-ready example demonstrating how to Dockerize Next.js applications u
 
 - [Docker](https://docs.docker.com/get-docker/)
 - [Node.js 20+](https://nodejs.org/)
+
+## Run the storefront
+
+Set `DATABASE_URL` in the server environment for your PostgreSQL database. Apply the catalog seed and checkout schema using a migration account. The seed preserves existing products.
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/products.sql -f db/orders.sql
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+Open http://localhost:3000. For production, apply the same schema before deploying the existing Cloud Run service. The runtime role needs SELECT on products and SELECT and INSERT on shop_orders.
 
 ## Quick Start with Docker
 
@@ -52,7 +64,7 @@ For standalone containers or local development, set `DATABASE_URL` to a PostgreS
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/products.sql
 ```
 
-The running app needs read access to the `products` table. For Cloud Run, configure `DATABASE_URL` as a runtime secret.
+For Cloud Run, configure `DATABASE_URL` as a runtime secret.
 
 **Node.js:**
 

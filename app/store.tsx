@@ -1,106 +1,22 @@
 "use client";
 
-import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import mornlarkLogo from "../mornlark.png";
+import { trackItems } from "./analytics";
+import { formatPrice } from "./catalog-format";
+import {
+  Brand,
+  Icon,
+  ModelComparison,
+  Photo,
+  ProductCard,
+  ProductDetail,
+  ShopHero,
+} from "./shop-components";
 import type { Product } from "./products";
 
 type Bag = Record<string, number>;
-type Panel = "bag" | "checkout" | "receipt" | Product | null;
-type SymbolName =
-  | "bag"
-  | "plus"
-  | "minus"
-  | "close"
-  | "search"
-  | "chevron"
-  | "sliders"
-  | "check"
-  | "cube";
-
-function Icon({ name, size = 20 }: { name: SymbolName; size?: number }) {
-  const paths: Record<SymbolName, React.ReactNode> = {
-    bag: (
-      <>
-        <path d="M4.5 7.5h15l1 13h-17z" />
-        <path d="M8.5 9V6a3.5 3.5 0 0 1 7 0v3" />
-      </>
-    ),
-    plus: <path d="M12 5v14M5 12h14" />,
-    minus: <path d="M5 12h14" />,
-    close: <path d="m6 6 12 12M18 6 6 18" />,
-    search: (
-      <>
-        <circle cx="10" cy="10" r="6.5" />
-        <path d="m15 15 5 5" />
-      </>
-    ),
-    chevron: <path d="m7 10 5 5 5-5" />,
-    sliders: <path d="M3 7h10m4 0h4M3 17h4m4 0h10M13 4v6M8 14v6" />,
-    check: <path d="m4 12 5 5 11-11" />,
-    cube: (
-      <>
-        <path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10" />
-      </>
-    ),
-  };
-  return (
-    <svg
-      width={size}
-      height={size}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.65"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-    >
-      {paths[name]}
-    </svg>
-  );
-}
-
-const art = new Set(["atlas", "scout", "cleanbot", "miko"]);
-const usd = (cents: number) =>
-  new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: cents % 100 ? 2 : 0,
-  }).format(cents / 100);
-
-function Photo({ product }: { product: Product }) {
-  return art.has(product.art) ? (
-    <img src={"/robots/" + product.art + ".webp"} alt={product.name} />
-  ) : (
-    <span className="placeholder">
-      <Icon name="cube" size={64} />
-    </span>
-  );
-}
-
-function Price({ product }: { product: Product }) {
-  return (
-    <span className="price">
-      {usd(product.price_cents)}{" "}
-      {product.original_price_cents > product.price_cents && (
-        <del>{usd(product.original_price_cents)}</del>
-      )}
-    </span>
-  );
-}
-
-function Brand() {
-  return (
-    <a className="brand" href="#top" aria-label="Mornlark Robotics home">
-      <Image src={mornlarkLogo} width={38} height={38} alt="" />
-      <span>
-        Mornlark<span className="brand-sub">ROBOTICS</span>
-      </span>
-    </a>
-  );
-}
+type Panel = "bag" | "checkout" | "receipt" | "compare" | null;
 
 function loadBag(products: Product[]) {
   try {
@@ -123,9 +39,15 @@ function loadBag(products: Product[]) {
 export default function Store({
   products,
   unavailable,
+  selectedProduct,
+  shoppingPolicies,
+  checkoutEnabled = true,
 }: {
   products: Product[];
   unavailable: boolean;
+  selectedProduct?: Product;
+  shoppingPolicies?: { shipping?: string; returns?: string };
+  checkoutEnabled?: boolean;
 }) {
   const [bag, setBag] = useState<Bag>({});
   const [loaded, setLoaded] = useState(false);
@@ -142,9 +64,13 @@ export default function Store({
   const searchField = useRef<HTMLInputElement>(null);
   const lastAttempt = useRef({ payload: "", key: "" });
   const submitting = useRef(false);
-  const featured = products.find((p) => p.art === "atlas") || products[0];
+  const collectionUrl = selectedProduct ? "/#collection" : "#collection";
+  const related = products
+    .filter((p) => p.id !== selectedProduct?.id)
+    .slice(0, 3);
   const categories = [...new Set(products.map((p) => p.category))];
   const lines = products.filter((p) => bag[p.id] > 0);
+  const soldOutInBag = lines.some((p) => p.availability === "out_of_stock");
   const count = lines.reduce((n, p) => n + bag[p.id], 0);
   const total = lines.reduce((n, p) => n + bag[p.id] * p.price_cents, 0);
 
@@ -180,12 +106,21 @@ export default function Store({
     return () => clearTimeout(timer);
   }, [notice]);
 
+  useEffect(() => {
+    if (
+      !selectedProduct &&
+      new URLSearchParams(window.location.search).get("search") === "1"
+    ) {
+      setSearchOpen(true);
+    }
+  }, [selectedProduct]);
+
   const shown = useMemo(() => {
     const query = search.trim().toLowerCase();
     const filtered = products.filter(
       (p) =>
         (!category || p.category === category) &&
-        [p.name, p.category, p.tagline, ...p.features]
+        [p.name, p.category, p.tagline, p.description, ...p.features]
           .join(" ")
           .toLowerCase()
           .includes(query),
@@ -196,7 +131,20 @@ export default function Store({
     return filtered;
   }, [products, category, search, sort]);
 
+  function openBag() {
+    trackItems(
+      "view_cart",
+      lines.map((product) => ({ product, quantity: bag[product.id] })),
+    );
+    setPanel("bag");
+  }
   function adjust(p: Product, change: number) {
+    const current = bag[p.id] || 0;
+    if (change > 0 && p.availability === "out_of_stock") return;
+    if (current + change < 0 || current + change > 99) return;
+    trackItems(change > 0 ? "add_to_cart" : "remove_from_cart", [
+      { product: p, quantity: Math.abs(change) },
+    ]);
     setBag((prev) => ({
       ...prev,
       [p.id]: Math.max(0, Math.min(99, (prev[p.id] || 0) + change)),
@@ -213,7 +161,8 @@ export default function Store({
   }
   async function checkout(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting.current) return;
+    if (submitting.current || !checkoutEnabled || soldOutInBag || !count)
+      return;
     submitting.current = true;
     setBusy(true);
     setError("");
@@ -256,194 +205,224 @@ export default function Store({
   return (
     <div id="top">
       <header className="header">
+        <a href="#main" className="skip-link">
+          Skip to content
+        </a>
         <div className="wrap header-inner">
           <Brand />
-          <nav aria-label="Shop navigation">
-            <a href="#collection" className="nav-shop">
+          <nav className="main-nav" aria-label="Shop navigation">
+            <a
+              className={!selectedProduct ? "current" : undefined}
+              href={collectionUrl}
+            >
               Shop robots
             </a>
-            <button
-              className="icon-btn search-btn"
-              aria-label="Search robots"
-              onClick={openSearch}
-            >
-              <Icon name="search" />
-            </button>
-            <button className="bag-btn" onClick={() => setPanel("bag")}>
-              <Icon name="bag" size={18} /> Bag <span>{count}</span>
-            </button>
+            {products.length > 1 && (
+              <button onClick={() => setPanel("compare")}>
+                Compare models
+              </button>
+            )}
           </nav>
+          <div className="header-actions">
+            {products.length > 1 && (
+              <button
+                className="mobile-compare icon-btn"
+                aria-label="Compare models"
+                onClick={() => setPanel("compare")}
+              >
+                <Icon name="compare" size={18} />
+              </button>
+            )}
+            {selectedProduct ? (
+              <a
+                href="/?search=1#collection"
+                className="search-btn icon-btn"
+                aria-label="Search robots"
+              >
+                <Icon name="search" />
+              </a>
+            ) : (
+              <button
+                className="search-btn icon-btn"
+                aria-label="Search robots"
+                onClick={openSearch}
+              >
+                <Icon name="search" />
+              </button>
+            )}
+            <button className="bag-btn" onClick={openBag}>
+              <Icon name="bag" size={19} /> Bag{" "}
+              <span className="bag-count">{count}</span>
+            </button>
+          </div>
         </div>
       </header>
-      <main className="wrap">
-        <section className="hero" aria-label="Robot shop">
-          <div className="hero-copy">
-            <div className="eyebrow">
-              <span className="bars" aria-hidden="true">
-                ▰▰▰
-              </span>{" "}
-              THE ROBOT SHOP
-            </div>
-            <h1>
-              Robots for <br />
-              real life<span>.</span>
-            </h1>
-            <p>
-              Meet the machines built to work, explore, and live alongside you.
-            </p>
-            <a className="primary" href="#collection">
-              Shop the collection
-            </a>
-          </div>
-          <div className="hero-visual">
-            {featured && (
-              <>
-                <Photo product={featured} />
-                <button
-                  className="hero-caption"
-                  onClick={() => setPanel(featured)}
-                >
-                  <i aria-hidden="true" />
-                  <span>
-                    <small>IN FOCUS</small>
-                    <strong>{featured.name}</strong>
-                  </span>
-                  <Icon name="plus" size={16} />
-                </button>
-              </>
-            )}
-            <span className="reticle r-top" aria-hidden="true" />
-            <span className="reticle r-bottom" aria-hidden="true" />
-          </div>
-        </section>
-        <section
-          id="collection"
-          className="collection"
-          aria-labelledby="collection-title"
-        >
-          <div className="collection-head">
-            <h2 id="collection-title">
-              The collection<span className="title-dot">.</span>
-            </h2>
-            <span className="product-count">
-              {shown.length} {shown.length === 1 ? "robot" : "robots"}
-            </span>
-          </div>
-          <div className="toolbar">
-            <div className="filters" aria-label="Product category">
-              {["", ...categories].map((c) => (
-                <button
-                  key={c}
-                  onClick={() => setCategory(c)}
-                  aria-pressed={category === c}
-                  className={category === c ? "active" : ""}
-                >
-                  {c || "All robots"}
-                </button>
-              ))}
-            </div>
-            <label className="sort">
-              <Icon name="sliders" size={15} />
-              <select
-                aria-label="Sort products"
-                value={sort}
-                onChange={(e) => setSort(e.target.value)}
+      <main className="wrap" id="main">
+        {selectedProduct ? (
+          <>
+            <ProductDetail
+              product={selectedProduct}
+              disabled={!loaded || bag[selectedProduct.id] >= 99}
+              checkoutEnabled={checkoutEnabled}
+              shoppingPolicies={shoppingPolicies}
+              onAdd={add}
+            />
+            {related.length > 0 && (
+              <section
+                className="collection related"
+                aria-labelledby="related-title"
               >
-                <option value="featured">Featured</option>
-                <option value="low">Price: low to high</option>
-                <option value="high">Price: high to low</option>
-                <option value="name">Name: A–Z</option>
-              </select>
-              <Icon name="chevron" size={14} />
-            </label>
-          </div>
-          {searchOpen && (
-            <div className="search-row">
-              <Icon name="search" />
-              <input
-                ref={searchField}
-                aria-label="Search the collection"
-                value={search}
-                placeholder="Search robots or features"
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              <button
-                className="icon-btn"
-                aria-label="Close search"
-                onClick={() => {
-                  setSearch("");
-                  setSearchOpen(false);
-                }}
-              >
-                <Icon name="close" />
-              </button>
-            </div>
-          )}
-          <div className="grid">
-            {shown.map((p) => (
-              <article className="card" key={p.id}>
-                <button
-                  className="card-photo"
-                  onClick={() => setPanel(p)}
-                  aria-label={"View " + p.name}
-                >
-                  <Photo product={p} />
-                  {p.original_price_cents > p.price_cents && (
-                    <span className="sale">Sale</span>
-                  )}
-                </button>
-                <div className="card-info">
-                  <span className="cat-label">{p.category}</span>
-                  <h3>
-                    <button onClick={() => setPanel(p)}>{p.name}</button>
-                  </h3>
-                  <p>{p.tagline}</p>
-                  <div className="card-bottom">
-                    <Price product={p} />
-                    <button
-                      className="add"
-                      disabled={!loaded || bag[p.id] >= 99}
-                      aria-label={"Add " + p.name + " to bag"}
-                      onClick={() => add(p)}
-                    >
-                      <Icon name="plus" size={17} />
-                    </button>
-                  </div>
+                <div className="collection-head">
+                  <h2 id="related-title">Explore more robots</h2>
+                  <a href={collectionUrl} className="text-button">
+                    View all robots
+                  </a>
                 </div>
-              </article>
-            ))}
-          </div>
-          {!shown.length && (
-            <div className="empty">
-              <h3>
-                {unavailable
-                  ? "The catalog is temporarily unavailable."
-                  : products.length
-                    ? "No matching robots"
-                    : "The collection is empty."}
-              </h3>
-              {unavailable ? (
-                <button onClick={() => location.reload()}>Try again</button>
-              ) : (
-                products.length > 0 && (
+                <div className="grid">
+                  {related.map((p) => (
+                    <ProductCard
+                      key={p.id}
+                      product={p}
+                      disabled={!loaded || bag[p.id] >= 99}
+                      onAdd={add}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+          </>
+        ) : (
+          <>
+            <ShopHero products={products} />
+            <section
+              id="collection"
+              className="collection"
+              aria-labelledby="collection-title"
+            >
+              <div className="collection-head">
+                <h2 id="collection-title">The collection</h2>
+                <span className="product-count" aria-live="polite">
+                  {shown.length} {shown.length === 1 ? "model" : "models"}
+                </span>
+              </div>
+              <div className="toolbar">
+                <div
+                  className="filters"
+                  role="group"
+                  aria-label="Product category"
+                >
+                  {["", ...categories].map((c) => (
+                    <button
+                      key={c}
+                      onClick={() => setCategory(c)}
+                      aria-pressed={category === c}
+                      className={category === c ? "active" : undefined}
+                    >
+                      {c || "All robots"}
+                    </button>
+                  ))}
+                </div>
+                <label className="sort mobile-category">
+                  <select
+                    aria-label="Filter by category"
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                  >
+                    {["", ...categories].map((c) => (
+                      <option key={c} value={c}>
+                        {c || "All robots"}
+                      </option>
+                    ))}
+                  </select>
+                  <Icon name="chevron" size={15} />
+                </label>
+                <label className="sort">
+                  <span>Sort by</span>
+                  <select
+                    aria-label="Sort products"
+                    value={sort}
+                    onChange={(e) => setSort(e.target.value)}
+                  >
+                    <option value="featured">Featured</option>
+                    <option value="low">Price, low to high</option>
+                    <option value="high">Price, high to low</option>
+                    <option value="name">Name, A–Z</option>
+                  </select>
+                  <Icon name="chevron" size={15} />
+                </label>
+              </div>
+              {searchOpen && (
+                <div className="search-row">
+                  <Icon name="search" />
+                  <input
+                    ref={searchField}
+                    aria-label="Search the collection"
+                    value={search}
+                    placeholder="Search robots or features"
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
                   <button
+                    className="icon-btn"
+                    aria-label="Close search"
                     onClick={() => {
-                      setCategory("");
                       setSearch("");
+                      setSearchOpen(false);
                     }}
                   >
-                    Clear filters
+                    <Icon name="close" />
                   </button>
-                )
+                </div>
               )}
-            </div>
-          )}
-        </section>
+              <div className="grid">
+                {shown.map((p) => (
+                  <ProductCard
+                    key={p.id}
+                    product={p}
+                    disabled={!loaded || bag[p.id] >= 99}
+                    onAdd={add}
+                  />
+                ))}
+              </div>
+              {!shown.length && (
+                <div className="empty">
+                  <h3>
+                    {unavailable
+                      ? "The catalog is temporarily unavailable."
+                      : products.length
+                        ? "No matching robots"
+                        : "The collection is empty."}
+                  </h3>
+                  {unavailable ? (
+                    <button onClick={() => location.reload()}>Try again</button>
+                  ) : (
+                    products.length > 0 && (
+                      <button
+                        onClick={() => {
+                          setCategory("");
+                          setSearch("");
+                        }}
+                      >
+                        Clear filters
+                      </button>
+                    )
+                  )}
+                </div>
+              )}
+            </section>
+          </>
+        )}
       </main>
       <footer>
         <div className="wrap foot">
           <Brand />
-          <span>Robot shop</span>
+          <nav aria-label="Footer navigation">
+            <a href={collectionUrl}>Shop robots</a>
+            {products.length > 1 && (
+              <button onClick={() => setPanel("compare")}>
+                Compare models
+              </button>
+            )}
+          </nav>
           <a href="#top">Back to top</a>
         </div>
       </footer>
@@ -454,7 +433,7 @@ export default function Store({
             {notice}
             <button
               onClick={() => {
-                setPanel("bag");
+                openBag();
                 setNotice("");
               }}
             >
@@ -465,6 +444,7 @@ export default function Store({
       </div>
       <dialog
         ref={dialog}
+        className={panel === "compare" ? "compare-dialog" : undefined}
         aria-labelledby="panel-title"
         onCancel={(event) => {
           if (busy) event.preventDefault();
@@ -483,34 +463,8 @@ export default function Store({
           >
             <Icon name="close" />
           </button>
-          {typeof panel === "object" && panel && (
-            <>
-              <div className="detail-photo">
-                <Photo product={panel} />
-              </div>
-              <span className="cat-label">{panel.category}</span>
-              <h2 id="panel-title">{panel.name}</h2>
-              <p>{panel.description}</p>
-              <ul className="features">
-                {panel.features.map((feature, i) => (
-                  <li key={i}>{feature}</li>
-                ))}
-              </ul>
-              <div className="detail-actions">
-                <Price product={panel} />
-                <button
-                  className="primary"
-                  disabled={!loaded || bag[panel.id] >= 99}
-                  onClick={() => {
-                    add(panel);
-                    setPanel("bag");
-                    setNotice("");
-                  }}
-                >
-                  Add to bag <Icon name="bag" size={17} />
-                </button>
-              </div>
-            </>
+          {panel === "compare" && products.length > 1 && (
+            <ModelComparison products={products} selected={selectedProduct} />
           )}
           {(panel === "bag" || panel === "checkout") && (
             <>
@@ -522,7 +476,7 @@ export default function Store({
                   <p>Your bag is empty.</p>
                   <a
                     className="primary"
-                    href="#collection"
+                    href={collectionUrl}
                     onClick={() => setPanel(null)}
                   >
                     Explore robots
@@ -538,45 +492,85 @@ export default function Store({
                         </div>
                         <div>
                           <strong>{p.name}</strong>
+                          {p.availability === "out_of_stock" && (
+                            <small>Out of stock</small>
+                          )}
                           {panel === "bag" ? (
-                            <div className="stepper">
+                            <>
+                              <div className="stepper">
+                                <button
+                                  aria-label={
+                                    "Decrease " + p.name + " quantity"
+                                  }
+                                  onClick={() => adjust(p, -1)}
+                                >
+                                  <Icon name="minus" size={13} />
+                                </button>
+                                {bag[p.id]}
+                                <button
+                                  disabled={
+                                    bag[p.id] >= 99 ||
+                                    p.availability === "out_of_stock"
+                                  }
+                                  aria-label={
+                                    "Increase " + p.name + " quantity"
+                                  }
+                                  onClick={() => adjust(p, 1)}
+                                >
+                                  <Icon name="plus" size={13} />
+                                </button>
+                              </div>
                               <button
-                                aria-label={"Decrease " + p.name + " quantity"}
-                                onClick={() => adjust(p, -1)}
+                                className="remove-line"
+                                aria-label={`Remove ${p.name} from bag`}
+                                onClick={() => adjust(p, -bag[p.id])}
                               >
-                                <Icon name="minus" size={13} />
+                                Remove
                               </button>
-                              {bag[p.id]}
-                              <button
-                                disabled={bag[p.id] >= 99}
-                                aria-label={"Increase " + p.name + " quantity"}
-                                onClick={() => adjust(p, 1)}
-                              >
-                                <Icon name="plus" size={13} />
-                              </button>
-                            </div>
+                            </>
                           ) : (
                             <small>Quantity {bag[p.id]}</small>
                           )}
                         </div>
-                        <b>{usd(p.price_cents * bag[p.id])}</b>
+                        <b>{formatPrice(p.price_cents * bag[p.id])}</b>
                       </li>
                     ))}
                   </ul>
                   <div className="total">
                     <strong>Item total</strong>
-                    <strong>{usd(total)}</strong>
+                    <strong>{formatPrice(total)}</strong>
                   </div>
                   {panel === "bag" ? (
-                    <button
-                      className="primary full"
-                      onClick={() => {
-                        setPanel("checkout");
-                        setError("");
-                      }}
-                    >
-                      Continue to checkout
-                    </button>
+                    <>
+                      {soldOutInBag && (
+                        <p className="order-note">
+                          Remove out-of-stock items to continue to checkout.
+                        </p>
+                      )}
+                      {!checkoutEnabled && (
+                        <p className="order-note">
+                          Your items are saved in this browser. Order requests
+                          are currently unavailable.
+                        </p>
+                      )}
+                      <button
+                        className="primary full"
+                        disabled={!checkoutEnabled || soldOutInBag}
+                        onClick={() => {
+                          trackItems(
+                            "begin_checkout",
+                            lines.map((product) => ({
+                              product,
+                              quantity: bag[product.id],
+                            })),
+                          );
+                          setPanel("checkout");
+                          setError("");
+                        }}
+                      >
+                        Continue to checkout
+                      </button>
+                    </>
                   ) : (
                     <form onSubmit={checkout}>
                       <p>
@@ -640,7 +634,7 @@ export default function Store({
                 <code>{receipt.id}</code>
                 <div className="total">
                   <strong>Item total</strong>
-                  <strong>{usd(receipt.total)}</strong>
+                  <strong>{formatPrice(receipt.total)}</strong>
                 </div>
               </div>
               <button className="primary full" onClick={() => setPanel(null)}>

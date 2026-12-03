@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { getPool } from "../../products";
+import { getPool, isCheckoutEnabled } from "../../products";
 
 type Item = { id: string; quantity: number; price: number };
 
@@ -22,6 +22,9 @@ function validItem(item: Item) {
 }
 
 export async function POST(request: Request) {
+  if (!isCheckoutEnabled()) {
+    return error("Checkout is unavailable in this catalog preview.", 503);
+  }
   const data = await request.json().catch(() => null);
   const name = typeof data?.name === "string" ? data.name.trim() : "";
   const email = typeof data?.email === "string" ? data.email.trim() : "";
@@ -82,9 +85,20 @@ export async function POST(request: Request) {
             );
       }
       const catalog = await client.query(
-        "SELECT id, name, price_cents FROM products WHERE id = ANY($1::text[])",
+        `SELECT id, name, price_cents, to_jsonb(p) ->> 'availability' AS availability
+         FROM products AS p WHERE id = ANY($1::text[])`,
         [ordered.map((i) => i.id)],
       );
+      const soldOut = catalog.rows.find(
+        (product) => product.availability === "out_of_stock",
+      );
+      if (soldOut) {
+        await client.query("ROLLBACK");
+        return error(
+          `${soldOut.name} is out of stock. Remove it from your bag to continue.`,
+          409,
+        );
+      }
       const products = new Map(catalog.rows.map((row) => [row.id, row]));
       if (ordered.some((i) => products.get(i.id)?.price_cents !== i.price)) {
         await client.query("ROLLBACK");

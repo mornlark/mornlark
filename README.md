@@ -1,280 +1,66 @@
 # Mornlark Robotics shop
 
-A Next.js storefront for a PostgreSQL robot catalog. Shoppers can browse and search products, compare prices, keep a bag on their device, and submit an order request. Checkout stores an order reference, contact details, item quantities and a snapshot of the catalog prices. Payment and fulfillment are handled separately.
+Mornlark is a Next.js robot storefront with product pages, feature comparison, search, category filters, and a shopping bag saved on the shopper’s device. With PostgreSQL configured, checkout records an order request with a reference, contact details, quantities, and a snapshot of the accepted prices. Payment and fulfillment take place separately.
 
-## Features
+## Run locally
 
-- Multi-stage Docker build for optimal image size
-- Next.js standalone mode for minimal production builds
-- Security best practices (non-root user)
-- Slim Linux base image for optimal compatibility and smaller size
-- BuildKit cache mounts for faster builds
-- Production-ready configuration
+Use Node.js 24 and pnpm. Without a database connection, the store displays the four bundled robots and supports browsing, comparison, and bag editing. Checkout becomes available when a database is configured.
 
-## Prerequisites
-
-- [Docker](https://docs.docker.com/get-docker/)
-- [Node.js 20+](https://nodejs.org/)
-
-## Run the storefront
-
-Set `DATABASE_URL` in the server environment for your PostgreSQL database. Apply the catalog seed and checkout schema using a migration account. The seed preserves existing products.
-
-```bash
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/products.sql -f db/orders.sql
+```sh
 pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Open http://localhost:3000. For production, apply the same schema before deploying the existing Cloud Run service. The runtime role needs SELECT on products and SELECT and INSERT on shop_orders.
+Open the [local storefront](http://localhost:3000).
 
-## Quick Start with Docker
+## Enable order requests
 
-### Using Docker Compose
+Set `DATABASE_URL` in the server environment, or use the standard PostgreSQL connection variables such as `PGHOST`, `PGDATABASE`, and `PGUSER`. Apply the schema with a migration account. The runtime account needs `SELECT` on `products` and `SELECT`, `INSERT` on `shop_orders`.
 
-The `compose.yml` includes both Node.js and Bun configurations. Run one service at a time to avoid port conflicts.
-
-Both services connect to a local PostgreSQL container. On the first start, Docker initializes the `catalog` database with the four products in [db/products.sql](./db/products.sql). A named volume preserves catalog edits across restarts.
-
-**Node.js:**
-
-```bash
-# Run with Node.js
-docker compose up nextjs-standalone --build
+```sh
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/products.sql -f db/orders.sql
 ```
 
-**Bun:**
+The seed preserves existing products on reruns. Edit live products in PostgreSQL. To change the catalog bundled for new installations and local previews, edit `db/catalog.json`, then run `node db/sync-seed.mjs`. Check that the SQL seed matches with `node db/sync-seed.mjs --check`.
 
-```bash
-# OR run with Bun
-docker compose up nextjs-standalone-with-bun --build
+Prices use integer US cents. Set `products.availability` to `in_stock` or `out_of_stock` when the status is known. Leave it null for unverified stock. Checkout rechecks prices and availability before recording an order. Retrying a submission with the same request key and order details returns the original reference.
+
+## Make the catalog discoverable
+
+Set `SITE_URL` to the public HTTPS origin of the store, for example `https://shop.example.com`. Canonical links, product imagery, and the sitemap use this origin. Local runs default to the request host. Set `SHOP_SHIPPING_POLICY` and `SHOP_RETURN_POLICY` to the store’s actual customer-facing terms to publish them on product pages and in Markdown.
+
+| URL | What an agent can read |
+| --- | --- |
+| `/` | Server-rendered collection, product links, and a Schema.org item list |
+| `/products/{id}` | Product description, features, price, optional stock status, and Product/Offer JSON-LD |
+| `/sitemap.xml` | Canonical URLs for the storefront and every catalog product |
+| `/robots.txt` | Crawl rules, search and AI-input content signals, and the sitemap location |
+| `/llms.txt` | An index of Markdown catalog and product documents |
+
+Send `Accept: text/markdown` to a storefront or product URL to get Markdown directly. The HTML also advertises explicit Markdown links for clients that cannot set headers. Both representations read the same catalog. For example, with the local server running:
+
+```sh
+curl -i -H 'Accept: text/markdown' http://localhost:3000/products/atlas
+node scripts/check-storefront.mjs http://localhost:3000
 ```
 
-**Stop the application:**
+On the deployed hostname, run Cloudflare’s Agent Readiness diagnostic and review AI crawler access policies for the storefront. Cloudflare rules and challenges apply before requests reach this application. The diagnostic measures the public site, including those edge settings. [Cloudflare’s shopping-agent guide](https://developers.cloudflare.com/use-cases/solutions/prepare-storefront-for-ai-agents/) · [Markdown for Agents](https://developers.cloudflare.com/fundamentals/reference/markdown-for-agents/)
 
-```bash
-docker compose down
+## Google Tag Manager
+
+The root layout loads web container `GTM-KPGHHWZQ` across the storefront. Bag and checkout interactions push `view_cart`, `add_to_cart`, `remove_from_cart`, and `begin_checkout` into `window.dataLayer`. Each event carries USD value and product line items. Names, email addresses, and order references stay in the checkout flow. Configure the corresponding tags and triggers in the container, then use Tag Assistant Preview to verify the published destination. [Google Tag Manager data layer](https://developers.google.com/tag-platform/tag-manager/datalayer)
+
+## Build and deploy
+
+```sh
+pnpm build
 ```
 
-### Using Docker Build
+The repository’s Dockerfile packages the standalone Next.js server as a non-root process on port 3000. Supply the database credential and site settings at runtime. The database must be reachable from the container.
 
-For standalone containers or local development, set `DATABASE_URL` to a PostgreSQL connection URL reachable from the app. Initialize the catalog once with a database user that can create tables and insert rows. Re-running the seed preserves rows with existing product IDs.
-
-```bash
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/products.sql
+```sh
+docker build -t mornlark .
+docker run --rm -p 3000:3000 -e DATABASE_URL -e SITE_URL -e SHOP_SHIPPING_POLICY -e SHOP_RETURN_POLICY mornlark
 ```
 
-For Cloud Run, configure `DATABASE_URL` as a runtime secret.
-
-**Node.js:**
-
-```bash
-# Build the image
-docker build -t nextjs-standalone-image .
-
-# Run the container
-docker run -p 3000:3000 -e DATABASE_URL nextjs-standalone-image
-```
-
-**Bun:**
-
-```bash
-# Build the image
-docker build -f Dockerfile.bun -t nextjs-standalone-bun-image .
-
-# Run the container
-docker run -p 3000:3000 -e DATABASE_URL nextjs-standalone-bun-image
-```
-
-**Open your browser:** Navigate to [http://localhost:3000](http://localhost:3000)
-
-### In existing projects
-
-To add Docker support to your existing Next.js project:
-
-1. Copy the [`Dockerfile`](https://github.com/vercel/next.js/blob/canary/examples/with-docker/Dockerfile) (or [`Dockerfile.bun`](https://github.com/vercel/next.js/blob/canary/examples/with-docker/Dockerfile.bun) for Bun) to your project root.
-2. Copy the [`.dockerignore`](https://github.com/vercel/next.js/blob/canary/examples/with-docker/.dockerignore) to your project root.
-3. Add the following to your `next.config.js` (or `next.config.ts`):
-
-```js
-// next.config.js
-module.exports = {
-  output: "standalone",
-};
-```
-
-This will build the project as a standalone app inside the Docker image.
-
-## Project Structure
-
-```
-nextjs-docker/
-├── app/                    # Next.js App Router directory
-│   ├── layout.tsx          # Root layout with metadata
-│   ├── page.tsx            # Home page with example content
-│   └── globals.css         # Global styles with Tailwind CSS v4
-├── public/                 # Static assets
-│   └── next.svg            # Next.js logo
-├── Dockerfile              # Multi-stage Docker configuration (Node.js)
-├── Dockerfile.bun          # Multi-stage Docker configuration (Bun)
-├── compose.yml             # Docker Compose configuration (Node.js & Bun services)
-├── next.config.ts          # Next.js configuration (standalone mode)
-├── postcss.config.js       # PostCSS configuration for Tailwind CSS
-├── tsconfig.json           # TypeScript configuration
-├── package.json            # Dependencies and scripts
-├── pnpm-workspace.yaml     # pnpm dependency build approvals
-└── README.md               # This file
-```
-
-## Configuration
-
-### Next.js Standalone Mode
-
-The `next.config.ts` file is configured with `output: "standalone"`:
-
-```typescript
-import type { NextConfig } from "next";
-
-const nextConfig: NextConfig = {
-  output: "standalone",
-};
-
-export default nextConfig;
-```
-
-The standalone output mode creates a minimal, self-contained production build optimized for containerized deployments. When enabled, Next.js generates a `.next/standalone` directory containing only the essential files needed to run your application, excluding unnecessary dependencies and files. This results in significantly smaller Docker images and faster container startup times.
-
-Learn more about [Next.js standalone output](https://nextjs.org/docs/pages/api-reference/next-config-js/output#standalone) in the official documentation.
-
-### Dockerfile Highlights (Node.js)
-
-- **Multi-stage build**: Separates dependency installation (`dependencies`), build (`builder`), and runtime (`runner`) stages
-- **Slim Linux**: Uses `slim` image tag for optimal compatibility and smaller image size
-- **BuildKit cache mounts**: Speeds up builds by caching package manager stores (`/root/.npm`, `/usr/local/share/.cache/yarn`, `/root/.local/share/pnpm/store`). See the Dockerfile for an optional `.next/cache` mount to speed up rebuilds.
-- **Non-root user**: Runs as `node` user for security
-- **Optimized layers**: Leverages Docker layer caching effectively
-- **Standalone output**: Copies only the necessary files from `.next/standalone` and `.next/static`
-- **Writable `.next` directory**: The `.next` directory is created and owned by the `node` user so the server can write prerender cache and optimized images at runtime
-- **Node.js version maintenance**: Uses Node.js 24.13.0-slim (latest LTS at time of writing). Update the `NODE_VERSION` ARG to the latest LTS version for security updates.
-
-### Dockerfile.bun Highlights (Bun)
-
-- **Multi-stage build**: Same three-stage pattern optimized for Bun
-- **Official Bun image**: Uses `oven/bun:1` for optimal Bun performance
-- **Non-root user**: Runs as built-in `bun` user for security
-- **Frozen lockfile**: Uses `bun.lock` for reproducible builds
-- **Standalone output**: Same optimized output as the Node.js version, with writable `.next` directory for runtime cache
-
-**Why Node.js slim image tag?**: The slim variant provides optimal compatibility with npm packages and native dependencies while maintaining a smaller image size (~226MB). Slim uses glibc (standard Linux), ensuring better compatibility than Alpine's musl libc, which can cause issues with some npm packages. This makes it ideal for public examples where reliability and compatibility are priorities.
-
-**When to use Alpine?**: Consider using `node:24.11.1-alpine` instead if:
-
-- **Image size is critical**: Alpine images are typically ~100MB smaller than slim variants (~110MB base vs ~226MB)
-- **Your dependencies are compatible**: Your npm packages don't require native binaries that depend on glibc
-- **You've tested thoroughly**: You've verified all your dependencies work correctly with musl libc
-- **Security-focused deployments**: Alpine's minimal attack surface can be beneficial for security-sensitive applications
-
-To switch to Alpine, simply change the `NODE_VERSION` ARG in the Dockerfile to `24.11.1-alpine`.
-
-> [!IMPORTANT]
-> **Node.js Version Maintenance**: This Dockerfile uses Node.js 24.13.0-slim, which was the latest LTS version at the time of writing. To ensure security and stay up-to-date, regularly check and update the `NODE_VERSION` ARG in the Dockerfile to the latest Node.js LTS version. Check the latest version at [Nodejs official website](https://nodejs.org/) and browse available Node.js images on [Docker Hub](https://hub.docker.com/_/node).
-
-## Environment Variables
-
-The [`.dockerignore`](./.dockerignore) in this example **excludes `.env`**, so a local development file — which usually holds real credentials — is never copied into the build context or the final image.
-
-The consequence is worth knowing up front: a value you rely on from `.env` is `undefined` inside the container, even though the same code works with `next build && next start` locally. Use one of the following instead.
-
-### Secrets and server-only values: pass them at run time
-
-Values read on the server at request time (Route Handlers, dynamically rendered Server Components, Server Actions) are read from the environment when the request happens, so they need nothing at build time:
-
-```bash
-docker run -p 3000:3000 -e MY_SECRET=value nextjs-standalone-image
-```
-
-or in [`compose.yml`](./compose.yml):
-
-```yaml
-services:
-  nextjs-standalone:
-    environment:
-      MY_SECRET: value
-    # or, to read a file that is not committed:
-    # env_file:
-    #   - .env.production.local
-```
-
-Prefer this wherever it works: it keeps one image promotable across environments instead of baking values into a per-environment build.
-
-### Non-secret build-time configuration: use `.env.production`
-
-`.env.production` is intentionally **not** ignored, so it is available to `next build` and loaded by the server at run time. Use it only for values that are safe to publish:
-
-```bash
-# .env.production
-NEXT_PUBLIC_SITE_URL=https://example.com
-```
-
-### Public values needed in the client bundle: use a build argument
-
-`NEXT_PUBLIC_*` values referenced from Client Components are inlined into the JavaScript sent to the browser, so they have to be present while `next build` runs. Add them to the builder stage:
-
-```dockerfile
-ARG NEXT_PUBLIC_SITE_URL
-ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
-# ... before the build step
-```
-
-```bash
-docker build \
-  --build-arg NEXT_PUBLIC_SITE_URL=https://example.com \
-  -t nextjs-standalone-image .
-```
-
-> [!IMPORTANT]
-> Never pass secrets as build arguments. They are recoverable from the image history, and `NEXT_PUBLIC_*` values are sent to the browser by definition.
-
-> [!IMPORTANT]
-> Any env file that **is** present in the build context is also copied into `.next/standalone` by `output: "standalone"`, and this Dockerfile copies that directory wholesale into the runner stage. The file therefore ships inside the image and is readable by anyone who can pull it. Keep credentials out of committed env files and pass them at run time.
-
-To build a separate image per environment instead, see [`with-docker-multi-env`](../with-docker-multi-env).
-
-## Deployment
-
-This example can be deployed to any container-based platform:
-
-- Google Cloud Run
-- AWS ECS/Fargate
-- Azure Container Instances
-- DigitalOcean App Platform
-- Any Kubernetes cluster
-
-### Deploying to Google Cloud Run
-
-1. Install the [Google Cloud SDK](https://cloud.google.com/sdk/docs/install) so you can use `gcloud` on the command line.
-2. Run `gcloud auth login` to log in to your account.
-3. [Create a new project](https://cloud.google.com/run/docs/quickstarts/build-and-deploy) in Google Cloud Run (e.g. `nextjs-docker`). Ensure billing is turned on.
-4. Build your container image using Cloud Build:
-   ```bash
-   gcloud builds submit --tag gcr.io/PROJECT-ID/nextjs-docker --project PROJECT-ID
-   ```
-   This will also enable Cloud Build for your project.
-5. Deploy to Cloud Run:
-
-   ```bash
-   gcloud run deploy --image gcr.io/PROJECT-ID/nextjs-docker --project PROJECT-ID --platform managed --allow-unauthenticated
-   ```
-
-   - You will be prompted for the service name: press Enter to accept the default name, `nextjs-docker`.
-   - You will be prompted for [region](https://cloud.google.com/run/docs/quickstarts/build-and-deploy#follow-cloud-run): select the region of your choice, for example `us-central1`.
-
-## Learn More
-
-- [Next.js Documentation](https://nextjs.org/docs) - Comprehensive Next.js documentation
-- [Next.js Templates](https://vercel.com/templates?framework=next.js) - Browse and deploy Next.js templates
-- [Next.js Examples](https://github.com/vercel/next.js/tree/canary/examples) - Discover boilerplate example projects
-- [Deploy to Vercel](https://vercel.com/new) - Instantly deploy your Next.js site
-- [Learn Docker](https://docs.docker.com/get-started/) - Get started with Docker fundamentals, containerization, and deployment
-- [Docker Documentation](https://docs.docker.com/) - Comprehensive Docker documentation and reference guides
-- [React.js Docker Guide](https://docs.docker.com/language/nodejs/) - Official Docker guide for React.js applications following best practices for containerization
+The existing Cloud Build pipeline builds the image, pushes it to Artifact Registry, and deploys the `mornlark` Cloud Run service. Configure the database connection as a runtime secret and `SITE_URL` as a service environment variable. Apply the schema before enabling order requests. See [cloudbuild.yaml](./cloudbuild.yaml) and [Dockerfile](./Dockerfile).

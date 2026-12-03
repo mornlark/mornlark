@@ -10,10 +10,10 @@ import {
   ModelComparison,
   Photo,
   ProductCard,
-  ProductDetail,
-  ShopHero,
 } from "./shop-components";
 import type { Product } from "./products";
+import { ProductDetail } from "./product-detail";
+import { ShopHero } from "./showroom-hero";
 
 type Bag = Record<string, number>;
 type Panel = "bag" | "checkout" | "receipt" | "compare" | null;
@@ -52,6 +52,7 @@ export default function Store({
   const [bag, setBag] = useState<Bag>({});
   const [loaded, setLoaded] = useState(false);
   const [category, setCategory] = useState("");
+  const [showSpecs, setShowSpecs] = useState(false);
   const [sort, setSort] = useState("featured");
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -211,12 +212,8 @@ export default function Store({
         <div className="wrap header-inner">
           <Brand />
           <nav className="main-nav" aria-label="Shop navigation">
-            <a
-              className={!selectedProduct ? "current" : undefined}
-              href={collectionUrl}
-            >
-              Shop robots
-            </a>
+            <a href={selectedProduct ? "/#showroom" : "#showroom"}>Showroom</a>
+            <a href={collectionUrl}>Shop robots</a>
             {products.length > 1 && (
               <button onClick={() => setPanel("compare")}>
                 Compare models
@@ -257,7 +254,7 @@ export default function Store({
           </div>
         </div>
       </header>
-      <main className="wrap" id="main">
+      <main className={selectedProduct ? "wrap" : undefined} id="main">
         {selectedProduct ? (
           <>
             <ProductDetail
@@ -296,14 +293,31 @@ export default function Store({
             <ShopHero products={products} />
             <section
               id="collection"
-              className="collection"
+              className="wrap collection"
               aria-labelledby="collection-title"
             >
               <div className="collection-head">
-                <h2 id="collection-title">The collection</h2>
-                <span className="product-count" aria-live="polite">
-                  {shown.length} {shown.length === 1 ? "model" : "models"}
-                </span>
+                <h2 id="collection-title">Robot lineup</h2>
+                <div
+                  className="catalog-layout"
+                  role="group"
+                  aria-label="Catalog view"
+                >
+                  <button
+                    aria-pressed={!showSpecs}
+                    onClick={() => setShowSpecs(false)}
+                  >
+                    <Icon name="grid" size={15} />
+                    Gallery
+                  </button>
+                  <button
+                    aria-pressed={showSpecs}
+                    onClick={() => setShowSpecs(true)}
+                  >
+                    <Icon name="list" size={16} />
+                    Specs
+                  </button>
+                </div>
               </div>
               <div className="toolbar">
                 <div
@@ -336,8 +350,10 @@ export default function Store({
                   </select>
                   <Icon name="chevron" size={15} />
                 </label>
+                <span className="product-count" aria-live="polite">
+                  {shown.length} {shown.length === 1 ? "model" : "models"}
+                </span>
                 <label className="sort">
-                  <span>Sort by</span>
                   <select
                     aria-label="Sort products"
                     value={sort}
@@ -373,11 +389,12 @@ export default function Store({
                   </button>
                 </div>
               )}
-              <div className="grid">
+              <div className={showSpecs ? "grid spec-grid" : "grid"}>
                 {shown.map((p) => (
                   <ProductCard
                     key={p.id}
                     product={p}
+                    showSpecs={showSpecs}
                     disabled={!loaded || bag[p.id] >= 99}
                     onAdd={add}
                   />
@@ -423,7 +440,9 @@ export default function Store({
               </button>
             )}
           </nav>
-          <a href="#top">Back to top</a>
+          <a href="/markdown" className="catalog-md">
+            Markdown catalog
+          </a>
         </div>
       </footer>
       <div className={"toast" + (notice ? " visible" : "")} role="status">
@@ -444,7 +463,11 @@ export default function Store({
       </div>
       <dialog
         ref={dialog}
-        className={panel === "compare" ? "compare-dialog" : undefined}
+        className={
+          panel === "compare"
+            ? "shop-dialog compare-dialog"
+            : "shop-dialog bag-drawer"
+        }
         aria-labelledby="panel-title"
         onCancel={(event) => {
           if (busy) event.preventDefault();

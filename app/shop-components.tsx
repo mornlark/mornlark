@@ -13,10 +13,21 @@ type SymbolName =
   | "chevron"
   | "check"
   | "cube"
-  | "compare";
+  | "compare"
+  | "grid"
+  | "list";
 
 export function Icon({ name, size = 20 }: { name: SymbolName; size?: number }) {
   const paths = {
+    grid: (
+      <>
+        <rect x="3" y="3" width="7" height="7" />
+        <rect x="14" y="3" width="7" height="7" />
+        <rect x="3" y="14" width="7" height="7" />
+        <rect x="14" y="14" width="7" height="7" />
+      </>
+    ),
+    list: <path d="M3 5h3m4 0h11M3 12h3m4 0h11M3 19h3m4 0h11" />,
     bag: (
       <>
         <path d="M4.5 7.5h15l1 13h-17z" />
@@ -112,11 +123,13 @@ export function Price({ product }: { product: Product }) {
 
 export function ProductCard({
   product,
+  showSpecs = false,
   disabled,
   onAdd,
 }: {
   product: Product;
   disabled: boolean;
+  showSpecs?: boolean;
   onAdd: (product: Product) => void;
 }) {
   const url = productPath(product.id);
@@ -139,6 +152,13 @@ export function ProductCard({
           <a href={url}>{product.name}</a>
         </h3>
         <p>{product.tagline}</p>
+        {showSpecs && product.features.length > 0 && (
+          <ul className="card-specs" aria-label={`${product.name} features`}>
+            {product.features.map((feature, index) => (
+              <li key={index}>{feature}</li>
+            ))}
+          </ul>
+        )}
         <div className="card-bottom">
           <Price product={product} />
           <button
@@ -147,163 +167,12 @@ export function ProductCard({
             aria-label={`Add ${product.name} to bag`}
             onClick={() => onAdd(product)}
           >
-            <Icon name="plus" size={18} />
+            <Icon name="plus" size={15} />
+            <span>Add</span>
           </button>
         </div>
       </div>
     </article>
-  );
-}
-
-export function ShopHero({ products }: { products: Product[] }) {
-  const atlas = products.find((p) => p.art === "atlas");
-  const featured = (
-    atlas ? [atlas, ...products.filter((p) => p.id !== atlas.id)] : products
-  ).slice(0, 4);
-  const [index, setIndex] = useState(0);
-  const model = featured[index] || featured[0];
-  return (
-    <section className="hero" aria-label="The robot shop">
-      {model && (
-        <div className="hero-art" key={model.id}>
-          <Photo product={model} priority />
-        </div>
-      )}
-      <div className="hero-copy">
-        <p className="eyebrow hero-label">
-          <span className="signal" aria-hidden="true" /> The robot shop
-        </p>
-        <h1>
-          Robots for <br />
-          <em>real life.</em>
-        </h1>
-        <p className="hero-intro">
-          Meet the machines built to work, explore, and live alongside you.
-        </p>
-        <a className="primary" href="#collection">
-          Shop the collection
-        </a>
-      </div>
-      {model && (
-        <div className="hero-controls">
-          <div className="model-label" aria-live="polite">
-            <span className="target" aria-hidden="true" />
-            <div>
-              <span className="eyebrow">Featured model</span>
-              <a href={productPath(model.id)}>{model.name}</a>
-            </div>
-          </div>
-          {featured.length > 1 && (
-            <div
-              className="model-switch"
-              role="group"
-              aria-label="Featured models"
-            >
-              {featured.map((p, i) => (
-                <button
-                  key={p.id}
-                  aria-label={`Feature ${p.name}`}
-                  aria-pressed={p.id === model.id}
-                  onClick={() => setIndex(i)}
-                >
-                  <span />
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-    </section>
-  );
-}
-
-export function ProductDetail({
-  product,
-  disabled,
-  checkoutEnabled,
-  shoppingPolicies,
-  onAdd,
-}: {
-  product: Product;
-  disabled: boolean;
-  checkoutEnabled: boolean;
-  shoppingPolicies?: { shipping?: string; returns?: string };
-  onAdd: (product: Product) => void;
-}) {
-  return (
-    <section className="detail" aria-labelledby="product-title">
-      <nav className="breadcrumbs" aria-label="Breadcrumb">
-        <a href="/#collection">Robot collection</a>
-        <span aria-hidden="true">/</span>
-        <span aria-current="page">{product.name}</span>
-      </nav>
-      <div className="detail-grid">
-        <div className="detail-photo">
-          <Photo product={product} priority />
-        </div>
-        <div className="detail-copy">
-          <p className="eyebrow hero-label">
-            <span className="signal" aria-hidden="true" />
-            {product.category}
-          </p>
-          <h1 id="product-title">{product.name}</h1>
-          <p className="detail-intro">{product.tagline}</p>
-          <div className="detail-price">
-            <Price product={product} />
-            <span>USD</span>
-          </div>
-          {product.availability && (
-            <p className="stock-status">
-              {product.availability === "in_stock"
-                ? "In stock"
-                : "Out of stock"}
-            </p>
-          )}
-          <button
-            className="primary detail-add"
-            disabled={disabled || product.availability === "out_of_stock"}
-            onClick={() => onAdd(product)}
-          >
-            <Icon name="bag" size={17} />
-            Add to bag
-          </button>
-          <p className="order-note">
-            {checkoutEnabled
-              ? "Checkout records an order request. No payment is collected here."
-              : "You can save items to your bag. Order requests are currently unavailable."}
-          </p>
-          {shoppingPolicies?.shipping && (
-            <div className="detail-block">
-              <h2>Shipping</h2>
-              <p>{shoppingPolicies.shipping}</p>
-            </div>
-          )}
-          {shoppingPolicies?.returns && (
-            <div className="detail-block">
-              <h2>Returns</h2>
-              <p>{shoppingPolicies.returns}</p>
-            </div>
-          )}
-          <div className="detail-block">
-            <h2>About this robot</h2>
-            <p>{product.description}</p>
-            <p className="sku">
-              SKU <span>{product.id}</span>
-            </p>
-          </div>
-          {product.features.length > 0 && (
-            <div className="detail-block">
-              <h2>Features</h2>
-              <ul className="feature-list">
-                {product.features.map((feature, i) => (
-                  <li key={i}>{feature}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-      </div>
-    </section>
   );
 }
 

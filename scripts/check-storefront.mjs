@@ -33,7 +33,7 @@ const { body: index } = await request("/llms.txt", "text/plain");
 assert.match(robots, /^Sitemap: .*\/sitemap\.xml$/m);
 assert.match(index, /\/markdown/);
 
-for (const { url } of products) {
+for (const { url, description } of products) {
   const path = new URL(url).pathname;
   const { response: htmlResponse, body } = await request(path, "text/html");
   const { response: mdResponse, body: markdown } = await request(
@@ -52,7 +52,36 @@ for (const { url } of products) {
     `${path} HTML/Markdown parity`,
   );
   assert.equal(htmlProduct["@type"], "Product");
-  assert.equal(htmlProduct.offers.priceCurrency, "USD");
+  if (description === "Concept preview") {
+    assert.equal(htmlProduct.additionalProperty?.name, "Model status");
+    assert.equal(htmlProduct.additionalProperty?.value, "Concept preview");
+    assert.equal(
+      Object.hasOwn(htmlProduct, "offers"),
+      false,
+      `${path} concept has an offer`,
+    );
+    assert.match(body, /<title>[^<]*Concept preview/i);
+    assert.match(markdown, /^- Model status: Concept preview$/m);
+    assert.doesNotMatch(
+      markdown,
+      /^- (?:Price|Original price|Availability|Shipping|Returns):/m,
+    );
+    assert.ok(
+      index
+        .split("\n")
+        .some(
+          (line) =>
+            line.includes(`/markdown${path}>`) &&
+            line.includes("Concept preview"),
+        ),
+      `${path} concept in llms.txt`,
+    );
+  } else {
+    assert.equal(htmlProduct.offers?.["@type"], "Offer");
+    assert.equal(htmlProduct.offers.priceCurrency, "USD");
+    assert.match(htmlProduct.offers.price, /^\d+\.\d{2}$/);
+    assert.match(markdown, /^- Price: \$[\d,.]+ USD$/m);
+  }
   assert.equal(htmlProduct.url, url);
   assert.ok(
     sitemap.includes(`<loc>${url.replaceAll("&", "&amp;")}</loc>`),

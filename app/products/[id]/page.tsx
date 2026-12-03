@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { productImagePath, productPath } from "../../catalog-format";
+import {
+  isPricedProduct,
+  productImagePath,
+  productPath,
+} from "../../catalog-format";
 import { getProducts, isCheckoutEnabled } from "../../products";
 import { getSiteOrigin } from "../../site-url";
 import { getShoppingPolicies } from "../../shopping-policies";
@@ -28,15 +32,18 @@ export async function generateMetadata({
   const path = productPath(product.id);
   const url = origin + path;
   const image = productImagePath(product.art);
+  const title = isPricedProduct(product)
+    ? product.name
+    : `${product.name} — Concept preview`;
   return {
-    title: product.name,
+    title,
     description: product.description,
     alternates: {
       canonical: url,
       types: { "text/markdown": origin + "/markdown" + path },
     },
     openGraph: {
-      title: product.name,
+      title,
       description: product.description,
       url,
       siteName: "Mornlark Robotics",
@@ -55,7 +62,9 @@ export default async function ProductPage({ params }: RouteProps) {
         unavailable={false}
         selectedProduct={product}
         checkoutEnabled={isCheckoutEnabled()}
-        shoppingPolicies={getShoppingPolicies()}
+        shoppingPolicies={
+          isPricedProduct(product) ? getShoppingPolicies() : undefined
+        }
       />
     </>
   );

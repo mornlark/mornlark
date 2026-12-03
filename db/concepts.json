@@ -1,0 +1,38 @@
+[
+  {
+    "id": "drift-mini",
+    "name": "Drift Mini",
+    "category": "Home & living",
+    "tagline": "A slim vacuum for tight spaces.",
+    "description": "Drift Mini is a compact floor-care concept for apartments. Its low, flat housing is designed to slip under furniture, while a side brush draws dust from room edges toward the intake.",
+    "features": ["Low-profile housing", "Edge-sweeping brush", "Removable dustbin"],
+    "art": "drift-mini"
+  },
+  {
+    "id": "pivot-arm",
+    "name": "Pivot Arm",
+    "category": "Work & industry",
+    "tagline": "A benchtop arm for sorting small parts.",
+    "description": "Pivot Arm is a workbench concept for moving small parts between trays. A compact base leaves the work surface accessible, and an articulated wrist positions the two-finger gripper over a part.",
+    "features": ["Benchtop base", "Articulated wrist", "Two-finger gripper"],
+    "art": "pivot-arm"
+  },
+  {
+    "id": "pane-s1",
+    "name": "Pane S1",
+    "category": "Home & living",
+    "tagline": "A window cleaner designed around the corners.",
+    "description": "Pane S1 is a window-cleaning concept with a square microfiber pad that reaches toward the frame. A raised handle and a separate safety tether are part of the proposed design.",
+    "features": ["Square microfiber pad", "Top carry handle", "Safety tether"],
+    "art": "pane-s1"
+  },
+  {
+    "id": "relay-cart",
+    "name": "Relay Cart",
+    "category": "Work & industry",
+    "tagline": "A two-shelf carrier for indoor deliveries.",
+    "description": "Relay Cart is a mobile delivery concept for carrying supplies between workstations. Open shelves provide access from either side, with obstacle sensors positioned along the wheeled base.",
+    "features": ["Two open shelves", "Wheeled indoor base", "Low-mounted obstacle sensors"],
+    "art": "relay-cart"
+  }
+]

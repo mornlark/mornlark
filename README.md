@@ -4,7 +4,7 @@ Mornlark is a Next.js robot storefront with product pages, feature comparison, s
 
 ## Run locally
 
-Use Node.js 24 and pnpm. Without a database connection, the store displays the four bundled robots and supports browsing, comparison, and bag editing. Checkout becomes available when a database is configured.
+Use Node.js 24 and pnpm. The default lineup includes four priced robots and four concept previews. Without a database connection, the store supports browsing, comparison, and bag editing. Checkout becomes available when a database is configured.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -22,6 +22,8 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/products.sql -f db/orders.sql
 ```
 
 The seed preserves existing products on reruns. Edit live products in PostgreSQL. To change the catalog bundled for new installations and local previews, edit `db/catalog.json`, then run `node db/sync-seed.mjs`. Check that the SQL seed matches with `node db/sync-seed.mjs --check`.
+
+The storefront also displays the designs in `db/concepts.json`. These previews have concept artwork and design details. They carry no price and stay outside the order database. A priced PostgreSQL product with the same ID takes precedence in the catalog.
 
 Prices use integer US cents. Set `products.availability` to `in_stock` or `out_of_stock` when the status is known. Leave it null for unverified stock. Checkout rechecks prices and availability before recording an order. Retrying a submission with the same request key and order details returns the original reference.
 

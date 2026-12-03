@@ -446,6 +446,24 @@ svg {
   letter-spacing: -0.025em;
   font-variant-numeric: tabular-nums;
 }
+.concept-label {
+  width: fit-content;
+  color: #bbd8cb;
+  font: 550 0.75rem/1.45 var(--mono);
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+}
+.concept-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 39px;
+  font-size: 0.875rem;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.concept-link:hover {
+  color: var(--accent);
+}
 .price del {
   color: #a1a5a4;
   margin-left: 4px;

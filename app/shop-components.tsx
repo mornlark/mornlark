@@ -1,7 +1,12 @@
 import Image from "next/image";
 import { useState } from "react";
 import mornlarkLogo from "../mornlark.png";
-import { formatPrice, productImagePath, productPath } from "./catalog-format";
+import {
+  formatPrice,
+  isPricedProduct,
+  productImagePath,
+  productPath,
+} from "./catalog-format";
 import type { Product } from "./products";
 
 type SymbolName =
@@ -106,6 +111,9 @@ export function Photo({
 }
 
 export function Price({ product }: { product: Product }) {
+  if (!isPricedProduct(product)) {
+    return <span className="concept-label">Concept preview</span>;
+  }
   return (
     <span className="price">
       {formatPrice(product.price_cents)}
@@ -133,18 +141,20 @@ export function ProductCard({
   onAdd: (product: Product) => void;
 }) {
   const url = productPath(product.id);
+  const priced = isPricedProduct(product);
   return (
     <article className="card">
       <a href={url} className="card-photo" aria-label={`View ${product.name}`}>
         <Photo product={product} />
-        {product.availability === "out_of_stock" ? (
-          <span className="sale sold-out">Out of stock</span>
-        ) : (
-          product.original_price_cents !== null &&
-          product.original_price_cents > product.price_cents && (
-            <span className="sale">Sale</span>
-          )
-        )}
+        {priced &&
+          (product.availability === "out_of_stock" ? (
+            <span className="sale sold-out">Out of stock</span>
+          ) : (
+            product.original_price_cents !== null &&
+            product.original_price_cents > product.price_cents && (
+              <span className="sale">Sale</span>
+            )
+          ))}
       </a>
       <div className="card-info">
         <span className="eyebrow cat-label">{product.category}</span>
@@ -153,7 +163,10 @@ export function ProductCard({
         </h3>
         <p>{product.tagline}</p>
         {showSpecs && product.features.length > 0 && (
-          <ul className="card-specs" aria-label={`${product.name} features`}>
+          <ul
+            className="card-specs"
+            aria-label={`${product.name} ${priced ? "features" : "design details"}`}
+          >
             {product.features.map((feature, index) => (
               <li key={index}>{feature}</li>
             ))}
@@ -161,15 +174,25 @@ export function ProductCard({
         )}
         <div className="card-bottom">
           <Price product={product} />
-          <button
-            className="add"
-            disabled={disabled || product.availability === "out_of_stock"}
-            aria-label={`Add ${product.name} to bag`}
-            onClick={() => onAdd(product)}
-          >
-            <Icon name="plus" size={15} />
-            <span>Add</span>
-          </button>
+          {priced ? (
+            <button
+              className="add"
+              disabled={disabled || product.availability === "out_of_stock"}
+              aria-label={`Add ${product.name} to bag`}
+              onClick={() => onAdd(product)}
+            >
+              <Icon name="plus" size={15} />
+              <span>Add</span>
+            </button>
+          ) : (
+            <a
+              className="concept-link"
+              href={url}
+              aria-label={`Explore ${product.name} concept`}
+            >
+              Explore design
+            </a>
+          )}
         </div>
       </div>
     </article>
@@ -213,6 +236,7 @@ export function ModelComparison({
                       disabled={p.id === ids[1 - index]}
                     >
                       {p.name}
+                      {isPricedProduct(p) ? "" : " (concept)"}
                     </option>
                   ))}
                 </select>
@@ -226,13 +250,18 @@ export function ModelComparison({
               </h3>
               <Price product={product} />
               <p className="compare-use">{product.tagline}</p>
-              <ul className="feature-list">
+              <ul
+                className="feature-list"
+                aria-label={
+                  isPricedProduct(product) ? "Features" : "Design details"
+                }
+              >
                 {product.features.map((f, i) => (
                   <li key={i}>{f}</li>
                 ))}
               </ul>
               <a className="text-button" href={productPath(product.id)}>
-                View product
+                {isPricedProduct(product) ? "View product" : "Explore design"}
               </a>
             </section>
           );

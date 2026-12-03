@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import type { CSSProperties } from "react";
-import { productImagePath } from "./catalog-format";
+import { isPricedProduct, productImagePath } from "./catalog-format";
 import type { Product } from "./products";
 import { Icon, Price } from "./shop-components";
 import "./product-detail.css";
@@ -32,6 +32,22 @@ const detailViews: Record<string, InspectionView[]> = {
   miko: [
     { label: "Display", scale: 2.5, origin: "58% 42%" },
     { label: "Arm joint", scale: 2.7, origin: "28% 62%" },
+  ],
+  "drift-mini": [
+    { label: "Front sensor", scale: 3, origin: "50% 67%" },
+    { label: "Side brush", scale: 3, origin: "0% 80%" },
+  ],
+  "pane-s1": [
+    { label: "Carry handle", scale: 2.4, origin: "42% 29%" },
+    { label: "Tether", scale: 2.6, origin: "100% 83%" },
+  ],
+  "pivot-arm": [
+    { label: "Gripper", scale: 2.6, origin: "89% 45%" },
+    { label: "Base joint", scale: 2.5, origin: "31% 69%" },
+  ],
+  "relay-cart": [
+    { label: "Upper tray", scale: 2.2, origin: "50% 0%" },
+    { label: "Drive wheel", scale: 2.7, origin: "6% 95%" },
   ],
 };
 
@@ -235,6 +251,7 @@ export function ProductDetail({
   onAdd: (product: Product) => void;
 }) {
   const soldOut = product.availability === "out_of_stock";
+  const priced = isPricedProduct(product);
   return (
     <section className="pdp" aria-labelledby="product-title">
       <nav className="pdp-breadcrumb" aria-label="Breadcrumb">
@@ -248,40 +265,51 @@ export function ProductDetail({
           <div className="pdp-category">
             <i aria-hidden="true" />
             {product.category}
-            <span className="pdp-viewer-sku">
-              SKU <b>{product.id}</b>
-            </span>
+            {priced && (
+              <span className="pdp-viewer-sku">
+                SKU <b>{product.id}</b>
+              </span>
+            )}
           </div>
           <h1 id="product-title">{product.name}</h1>
           <p className="pdp-tagline">{product.tagline}</p>
           <div className="pdp-order">
             <div className="pdp-price-line">
               <Price product={product} />
-              <span className="pdp-currency">USD</span>
-              {product.availability && (
+              {priced && <span className="pdp-currency">USD</span>}
+              {priced && product.availability && (
                 <span className="pdp-stock">
                   {soldOut ? "Out of stock" : "In stock"}
                 </span>
               )}
             </div>
-            <button
-              type="button"
-              className="primary pdp-add"
-              disabled={disabled || soldOut}
-              onClick={() => onAdd(product)}
-            >
-              <Icon name="bag" size={19} />
-              Add to bag
-            </button>
+            {priced && (
+              <button
+                type="button"
+                className="primary pdp-add"
+                disabled={disabled || soldOut}
+                onClick={() => onAdd(product)}
+              >
+                <Icon name="bag" size={19} />
+                Add to bag
+              </button>
+            )}
             <p className="pdp-order-note">
-              {checkoutEnabled
-                ? "Checkout records an order request. Payment is handled separately."
-                : "You can save items to your bag. Order requests are currently unavailable."}
+              {!priced
+                ? "This model is a design study. Orders are unavailable."
+                : checkoutEnabled
+                  ? "Checkout records an order request. Payment is handled separately."
+                  : "You can save items to your bag. Order requests are currently unavailable."}
             </p>
           </div>
           {product.features.length > 0 && (
-            <section className="pdp-capabilities" aria-label="Features">
-              <h2>Features</h2>
+            <section
+              className="pdp-capabilities"
+              aria-labelledby="product-features"
+            >
+              <h2 id="product-features">
+                {priced ? "Features" : "Design details"}
+              </h2>
               <ul>
                 {product.features.map((feature, i) => (
                   <li key={i}>{feature}</li>
@@ -292,15 +320,15 @@ export function ProductDetail({
         </div>
       </div>
       <div className="pdp-overview">
-        <h2>About this robot</h2>
+        <h2>{priced ? "About this robot" : "About this concept"}</h2>
         <p>{product.description}</p>
-        {shoppingPolicies?.shipping && (
+        {priced && shoppingPolicies?.shipping && (
           <>
             <h2>Shipping</h2>
             <p>{shoppingPolicies.shipping}</p>
           </>
         )}
-        {shoppingPolicies?.returns && (
+        {priced && shoppingPolicies?.returns && (
           <>
             <h2>Returns</h2>
             <p>{shoppingPolicies.returns}</p>

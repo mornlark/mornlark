@@ -3,7 +3,7 @@ import {
   catalogUnavailable,
   productMarkdown,
 } from "../../catalog-documents";
-import { productPath } from "../../catalog-format";
+import { isPricedProduct, productPath } from "../../catalog-format";
 import { getProducts, isCheckoutEnabled } from "../../products";
 import { getSiteOrigin } from "../../site-url";
 import { productSchema } from "../../structured-data";
@@ -29,11 +29,18 @@ export async function GET(
   let body: string;
   let canonical: string;
   let structuredData = "";
+  let checkout = isCheckoutEnabled()
+    ? "Checkout accepts order requests for priced models. No payment is collected online."
+    : "This catalog is a browse-only preview. Checkout is unavailable.";
   if (path.length) {
     const product = products.find((item) => item.id === path[1]);
     if (!product) return missing();
     canonical = origin + productPath(product.id);
     body = productMarkdown(product, origin);
+    if (!isPricedProduct(product)) {
+      checkout =
+        "This concept is available for exploration and comparison only.";
+    }
     structuredData =
       "\n```json\n" +
       JSON.stringify(productSchema(product, origin), null, 2) +
@@ -48,9 +55,9 @@ export async function GET(
       ...products.map((product) => catalogEntry(product, origin)),
     ].join("\n");
   }
-  const checkout = isCheckoutEnabled()
-    ? "Checkout submits an order request. No payment is collected online."
-    : "This catalog is a browse-only preview. Checkout is unavailable.";
-  headers.set("Link", `<${canonical}>; rel="canonical", </llms.txt>; rel="index"; type="text/plain"`);
+  headers.set(
+    "Link",
+    `<${canonical}>; rel="canonical", </llms.txt>; rel="index"; type="text/plain"`,
+  );
   return new Response(`${body}\n\n${checkout}\n${structuredData}`, { headers });
 }

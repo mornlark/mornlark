@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { trackItems } from "./analytics";
-import { formatPrice } from "./catalog-format";
+import { formatPrice, isPricedProduct } from "./catalog-format";
 import {
   Brand,
   Icon,
@@ -25,6 +25,7 @@ function loadBag(products: Product[]) {
       products
         .filter(
           (p) =>
+            isPricedProduct(p) &&
             Object.hasOwn(stored, p.id) &&
             Number.isInteger(stored[p.id]) &&
             stored[p.id] > 0,
@@ -68,9 +69,14 @@ export default function Store({
   const collectionUrl = selectedProduct ? "/#collection" : "#collection";
   const related = products
     .filter((p) => p.id !== selectedProduct?.id)
+    .sort(
+      (a, b) =>
+        Number(b.category === selectedProduct?.category) -
+        Number(a.category === selectedProduct?.category),
+    )
     .slice(0, 3);
   const categories = [...new Set(products.map((p) => p.category))];
-  const lines = products.filter((p) => bag[p.id] > 0);
+  const lines = products.filter(isPricedProduct).filter((p) => bag[p.id] > 0);
   const soldOutInBag = lines.some((p) => p.availability === "out_of_stock");
   const count = lines.reduce((n, p) => n + bag[p.id], 0);
   const total = lines.reduce((n, p) => n + bag[p.id] * p.price_cents, 0);
@@ -126,8 +132,15 @@ export default function Store({
           .toLowerCase()
           .includes(query),
     );
-    if (sort === "low") filtered.sort((a, b) => a.price_cents - b.price_cents);
-    if (sort === "high") filtered.sort((a, b) => b.price_cents - a.price_cents);
+    if (sort === "low" || sort === "high") {
+      filtered.sort((a, b) => {
+        if (!isPricedProduct(a)) return isPricedProduct(b) ? 1 : 0;
+        if (!isPricedProduct(b)) return -1;
+        return sort === "low"
+          ? a.price_cents - b.price_cents
+          : b.price_cents - a.price_cents;
+      });
+    }
     if (sort === "name") filtered.sort((a, b) => a.name.localeCompare(b.name));
     return filtered;
   }, [products, category, search, sort]);
@@ -141,8 +154,12 @@ export default function Store({
   }
   function adjust(p: Product, change: number) {
     const current = bag[p.id] || 0;
-    if (change > 0 && p.availability === "out_of_stock") return;
-    if (current + change < 0 || current + change > 99) return;
+    if (
+      !isPricedProduct(p) ||
+      (change > 0 && p.availability === "out_of_stock")
+    )
+      return false;
+    if (current + change < 0 || current + change > 99) return false;
     trackItems(change > 0 ? "add_to_cart" : "remove_from_cart", [
       { product: p, quantity: Math.abs(change) },
     ]);
@@ -150,10 +167,10 @@ export default function Store({
       ...prev,
       [p.id]: Math.max(0, Math.min(99, (prev[p.id] || 0) + change)),
     }));
+    return true;
   }
   function add(p: Product) {
-    adjust(p, 1);
-    setNotice(p.name + " added to bag");
+    if (adjust(p, 1)) setNotice(p.name + " added to bag");
   }
   function openSearch() {
     setSearchOpen(true);

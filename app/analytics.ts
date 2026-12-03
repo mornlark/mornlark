@@ -1,4 +1,4 @@
-import type { Product } from "./products";
+import type { PricedProduct } from "./products";
 
 export const containerId = "GTM-KPGHHWZQ";
 
@@ -16,7 +16,7 @@ type ShoppingEvent =
 
 export function trackItems(
   event: ShoppingEvent,
-  lines: { product: Product; quantity: number }[],
+  lines: { product: PricedProduct; quantity: number }[],
 ) {
   const layer = (window.dataLayer ??= []);
   const totalCents = lines.reduce(

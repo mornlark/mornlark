@@ -1,4 +1,4 @@
-import { formatPrice, productPath } from "./catalog-format";
+import { formatPrice, isPricedProduct, productPath } from "./catalog-format";
 import type { Product } from "./products";
 import { getShoppingPolicies } from "./shopping-policies";
 
@@ -13,7 +13,10 @@ export function catalogEntry(
 ) {
   const path = productPath(product.id);
   const url = origin + (markdown ? "/markdown" : "") + path;
-  return `- [${inline(product.name)}](<${url}>) — ${inline(product.category)}, ${formatPrice(product.price_cents)} USD. ${inline(product.tagline)}`;
+  const offer = isPricedProduct(product)
+    ? `${formatPrice(product.price_cents)} USD`
+    : "Concept preview";
+  return `- [${inline(product.name)}](<${url}>) — ${inline(product.category)}, ${offer}. ${inline(product.tagline)}`;
 }
 
 export function productMarkdown(product: Product, origin: string) {
@@ -24,30 +27,37 @@ export function productMarkdown(product: Product, origin: string) {
     "",
     inline(product.description),
     "",
-    `- SKU: ${inline(product.id)}`,
     `- Category: ${inline(product.category)}`,
-    `- Price: ${formatPrice(product.price_cents)} USD`,
   ];
-  if (
-    product.original_price_cents !== null &&
-    product.original_price_cents > product.price_cents
-  ) {
+  if (isPricedProduct(product)) {
     lines.push(
-      `- Original price: ${formatPrice(product.original_price_cents)} USD`,
+      `- SKU: ${inline(product.id)}`,
+      `- Price: ${formatPrice(product.price_cents)} USD`,
     );
+    if (
+      product.original_price_cents !== null &&
+      product.original_price_cents > product.price_cents
+    ) {
+      lines.push(
+        `- Original price: ${formatPrice(product.original_price_cents)} USD`,
+      );
+    }
+    if (product.availability) {
+      lines.push(
+        `- Availability: ${product.availability === "in_stock" ? "In stock" : "Out of stock"}`,
+      );
+    }
+    const policies = getShoppingPolicies();
+    if (policies.shipping)
+      lines.push(`- Shipping: ${inline(policies.shipping)}`);
+    if (policies.returns) lines.push(`- Returns: ${inline(policies.returns)}`);
+  } else {
+    lines.push("- Model status: Concept preview");
   }
-  if (product.availability) {
-    lines.push(
-      `- Availability: ${product.availability === "in_stock" ? "In stock" : "Out of stock"}`,
-    );
-  }
-  const policies = getShoppingPolicies();
-  if (policies.shipping) lines.push(`- Shipping: ${inline(policies.shipping)}`);
-  if (policies.returns) lines.push(`- Returns: ${inline(policies.returns)}`);
   if (product.features.length) {
     lines.push(
       "",
-      "## Features",
+      isPricedProduct(product) ? "## Features" : "## Design details",
       "",
       ...product.features.map((feature) => "- " + inline(feature)),
     );
